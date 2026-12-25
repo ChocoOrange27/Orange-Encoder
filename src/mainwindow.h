@@ -27,6 +27,7 @@ public:
 protected:
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
 private:
     void setup();
@@ -73,7 +74,8 @@ private:
     SettingsPanel *panel;
     QScrollArea *scroll;
     QStackedWidget *stage;
-    QWidget *rows,*fileTools,*divider;
+    QWidget *rows,*fileTools;
+    void highlightDrop(bool active);
     QVBoxLayout *list;
     QPushButton *choose,*clear,*go,*folder,*folderReset;
     QLabel *summary,*notice,*destination,*numFiles;

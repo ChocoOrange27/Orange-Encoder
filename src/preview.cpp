@@ -2,6 +2,7 @@
 #include "preview.h"
 #include "quality.h"
 #include "ui.h"
+#include "glass.h"
 
 namespace oe {
 namespace {
@@ -29,7 +30,9 @@ private:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHints(QPainter::SmoothPixmapTransform|QPainter::Antialiasing);
-        p.fillRect(rect(),QColor("#14171d"));
+        QPainterPath screen;
+        screen.addRoundedRect(QRectF(rect()),14,14);p.setClipPath(screen);
+        p.fillPath(screen,QColor("#0d0f16"));
         if(encoded.isNull()||original.isNull()){
             p.setPen(Qt::white);p.drawText(rect(),Qt::AlignCenter,"正在生成对比画面…");return;
         }
@@ -43,9 +46,9 @@ private:
         p.restore();
         p.setPen(QPen(Qt::white,2));
         p.drawLine(QPointF(divider,picture.top()),QPointF(divider,picture.bottom()));
-        p.setPen(Qt::NoPen);p.setBrush(Qt::white);
-        p.translate(divider,height()*.5);p.drawEllipse(QPointF(),15,15);
-        p.setPen(QPen(QColor("#252936"),1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.translate(divider,height()*.5);
+        drawLens(p,QRectF(-17,-17,34,34),17,true);
+        p.setPen(QPen(QColor("#341803"),1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         for(int i:{-1,1})p.drawPolyline(QPolygonF{{3.*i,-4.},{7.*i,0.},{3.*i,4.}});
         p.resetTransform();
         for(int i:{0,1}){
@@ -90,16 +93,14 @@ public:
         head->addWidget(sizeHintLabel);head->addSpacing(12);
         head->addWidget(text(planLabel(o),"muted"));layout->addLayout(head);
         canvas=new SplitFrame;layout->addWidget(canvas,1);
-        choices=new QFrame;choices->setObjectName("segments");
-        auto *steps=new QHBoxLayout(choices);
-        steps->setContentsMargins(3,3,3,3);steps->setSpacing(1);
-        auto *group=new QButtonGroup(this);
+        auto *steps=new Segments;
+        choices=steps;
+        auto *group=steps->group;
         for(int step=0;step<5;++step){
             Options test=o;test.quality=qualityAt(o.codec,step);
             auto *b=button(qualityName(test),"segment");b->setCheckable(true);
-            b->setToolTip(qualityHint(test));group->addButton(b,test.quality);
+            b->setToolTip(qualityHint(test));steps->add(b,test.quality);
             b->setChecked(test.quality==o.quality);
-            steps->addWidget(b,1);
         }
         connect(group,&QButtonGroup::idClicked,this,[this](int q){
             if(q!=opts.quality||canvas->encoded.isNull()){
@@ -191,7 +192,10 @@ private:
         if(stage==Measuring){
             if(ok)samples.record(opts,previewVideoRate(data,media,opts));
             const auto est=estimateSize(media,opts,samples);
-            if(est.valid())sizeHintLabel->setText("本片预计 "+estimateLabel(est.expected)+"  ·  "+est.change());
+            if(est.valid()){
+                sizeHintLabel->setText("本片预计 "+estimateLabel(est.expected)+"  ·  "+est.change());
+                setEstimateTone(sizeHintLabel,est.percentage());
+            }
             stage=canvas->original.isNull()?Original:Result;
             frame();return;
         }

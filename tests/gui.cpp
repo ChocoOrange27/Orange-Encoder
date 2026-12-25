@@ -16,6 +16,9 @@ int main(int argc,char **argv) {
         samples<<path;
     }
     QElapsedTimer timer;timer.start();
+    // Never change the user's appearance settings while exercising the switch.
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,scratch.absolutePath());
+    QSettings::setPath(QSettings::IniFormat,QSettings::SystemScope,scratch.absolutePath());
     oe::installStyle(app);
     oe::MainWindow window;
     if (app.platformName()=="windows") window.setAttribute(Qt::WA_DontShowOnScreen);
@@ -49,14 +52,27 @@ int main(int argc,char **argv) {
     auto *runner=window.findChild<oe::SettingsPanel*>();
     REQUIRE(runner);
     auto *estimate=runner->findChild<QFrame*>("estimate");
+    auto *sizeBar=runner->findChild<QWidget*>("sizeBar");
     auto *amount=runner->findChild<QLabel*>("estimateAfter");
     auto *change=runner->findChild<QLabel*>("estimateChange");
     auto *share=runner->findChild<QLabel*>("estimateRatio");
     auto *scope=runner->findChild<QLabel*>("estimateTitle");
-    REQUIRE(estimate&&amount&&change&&share&&scope);
+    REQUIRE(estimate&&sizeBar&&amount&&change&&share&&scope);
     REQUIRE(wait([&]{return window.isVisible();}));
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
+    REQUIRE(oe::darkMode()&&button("深色模式")&&button("浅色模式"));
+    button("浅色模式")->click();
+    REQUIRE(!oe::darkMode()&&button("浅色模式")->isChecked());
+    REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
+             .value("dark",true).toBool());
+    idle();cap("empty-light");
+    button("深色模式")->click();
+    REQUIRE(oe::darkMode()&&button("深色模式")->isChecked());
+    REQUIRE(button("深色模式")->parentWidget()->width()<100);
+    window.resize(910,570);cap("empty-compact");
+    REQUIRE(window.size()==QSize(910,570));
+    window.resize(1120,738);
     REQUIRE(!estimate->isVisible());
     REQUIRE(!app.windowIcon().isNull());
     QMimeData mime;
@@ -70,8 +86,10 @@ int main(int argc,char **argv) {
 #endif
     QApplication::sendEvent(&window,&enter);
     REQUIRE(enter.isAccepted());
+    REQUIRE(window.findChild<QWidget*>("drop")->property("dragging").toBool());
     QDropEvent drop(QPointF(80,80),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(&window,&drop);
+    REQUIRE(!window.findChild<QWidget*>("drop")->property("dragging").toBool());
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
     cap("queue");
     REQUIRE(window.findChildren<QWidget*>("version").size()==3);
@@ -79,7 +97,15 @@ int main(int argc,char **argv) {
     REQUIRE(slider&&slider->isVisible()&&slider->value()==2&&slider->maximum()==4);
     REQUIRE(estimate->isVisible()&&scope->text().contains("3 个输出"));
     REQUIRE(!amount->text().isEmpty()&&share->text().contains("%"));
+    REQUIRE(sizeBar->isVisible()&&sizeBar->accessibleName().contains(share->text()));
     const auto balancedAmount=amount->text();
+    const QColor darkInk=amount->palette().color(QPalette::WindowText);
+    button("浅色模式")->click();idle();cap("light");
+    REQUIRE(!oe::darkMode()&&amount->text()==balancedAmount&&slider->value()==2);
+    REQUIRE(darkInk.lightness()>amount->palette().color(QPalette::WindowText).lightness());
+    button("深色模式")->click();idle();
+    REQUIRE(oe::darkMode()&&amount->text()==balancedAmount&&slider->value()==2);
+    REQUIRE(darkInk==amount->palette().color(QPalette::WindowText));
     REQUIRE(!combo("画质"));
     auto click=[&](const QString &name){
         auto *item=button(name);
@@ -112,6 +138,7 @@ int main(int argc,char **argv) {
     };
     drag(QEvent::MouseButtonPress,10);
     REQUIRE(slider->isSliderDown()&&amount->text()!=balancedAmount&&change->text().contains("节省"));
+    REQUIRE(change->property("tone")=="saving"&&sizeBar->toolTip().contains("保留"));
     const auto lowest=amount->text();
     drag(QEvent::MouseMove,slider->width()/4);
     REQUIRE(amount->text()!=lowest&&amount->text()!=balancedAmount);
@@ -123,6 +150,7 @@ int main(int argc,char **argv) {
     cap("drag");
     drag(QEvent::MouseMove,slider->width()-8);
     REQUIRE(amount->text()!=balancedAmount&&change->text().contains("增大"));
+    REQUIRE(change->property("tone")=="growing"&&sizeBar->toolTip().contains("增加"));
     drag(QEvent::MouseButtonRelease,slider->width()-8);
     REQUIRE(!slider->isSliderDown());
     REQUIRE(click("专业参数"));
@@ -182,6 +210,8 @@ int main(int argc,char **argv) {
     REQUIRE(combo("位深"));
     REQUIRE(click("专业参数"));
     window.resize(920,600);cap("compact");
+    REQUIRE(window.size()==QSize(920,600));
+    REQUIRE(!sizeBar->visibleRegion().isEmpty()&&!button("开始转码")->visibleRegion().isEmpty());
     window.resize(1120,738);
     REQUIRE(click("返回整批"));
     REQUIRE(combo("整批预设")&&slider->value()==2);
@@ -195,6 +225,7 @@ int main(int argc,char **argv) {
     REQUIRE(click("返回整批"));
     cap("batch");
     REQUIRE(button("开始转码"));button("开始转码")->click();idle();cap("progress");
+    button("浅色模式")->click();button("深色模式")->click();
     REQUIRE(wait([&]{return button("再次转码")||button("重试失败项")||(button("开始转码")&&button("开始转码")->isEnabled());},120000));
     cap("done");
     for(auto *l:window.findChildren<QLabel*>())if(l->isVisible()&&l->objectName()=="err")qCritical()<<l->toolTip();
@@ -202,9 +233,9 @@ int main(int argc,char **argv) {
     REQUIRE(scratch.entryList({"*.mp4","*.mov","*.mkv","*.webm"},QDir::Files).size()==7);
     button("再次转码")->click();
     REQUIRE(button("停止全部"));button("停止全部")->click();
-    REQUIRE(wait([&]{return button("开始转码");}));
+    // The rebuilt row can receive its Show event after the footer has updated.
+    REQUIRE(wait([&]{return button("开始转码")&&button("重试");}));
     REQUIRE(scratch.entryList({".orange-*"},QDir::Dirs|QDir::Hidden).isEmpty());
-    REQUIRE(button("重试"));
     button("重试")->click();
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
     REQUIRE(scratch.entryList({"* (2).mp4"},QDir::Files).size()==1);
@@ -212,8 +243,7 @@ int main(int argc,char **argv) {
     const QString moved=samples[0]+".offline";
     REQUIRE(QFile::rename(samples[0],moved));
     button("开始转码")->click();
-    REQUIRE(wait([&]{return button("重试失败项");},60000));
-    REQUIRE(button("详情"));
+    REQUIRE(wait([&]{return button("重试失败项")&&button("详情");},60000));
     REQUIRE(scratch.entryList({"* (2).mkv"},QDir::Files).size()==2);
     REQUIRE(QFile::rename(moved,samples[0]));
     button("重试失败项")->click();

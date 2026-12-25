@@ -1,7 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "settingspanel.h"
+#include "glass.h"
 
 namespace oe {
+// The left edge is zero. A smaller output fills part of the original track.
+// If the output is larger, only the additional bytes are painted in amber.
+class SizeBar final : public QWidget {
+public:
+    SizeBar(){setFixedHeight(10);setObjectName("sizeBar");}
+    void setEstimate(const SizeEstimate &e){
+        fraction=e.expected/e.original;
+        setAccessibleName(e.relativeSize()+"，"+e.change());
+        setToolTip(fraction>1?"橙色部分为预计增加的体积":"彩色部分为预计保留的体积");
+        update();
+    }
+    void paintEvent(QPaintEvent *) override {
+        const bool dark=darkMode();
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        const QRectF track(0,3,width(),4);
+        QPainterPath mask;mask.addRoundedRect(track,2,2);
+        p.fillPath(mask,dark?QColor(208,218,246,45):QColor(47,61,86,30));
+        p.setClipPath(mask);
+        const bool growing=fraction>1.;
+        const double x=growing?width()/fraction:0.;
+        const double right=growing?width():width()*fraction;
+        QLinearGradient gradient(x,0,right,0);
+        gradient.setColorAt(0,growing?"#ffb84d":dark?"#48c5a2":"#0c8771");
+        gradient.setColorAt(1,growing?"#ff7524":dark?"#86efdc":"#17ab8d");
+        p.fillRect(QRectF(x,3,right-x,4),gradient);
+    }
+private:
+    double fraction=1.;
+};
+
 namespace {
 // Consistent controls on both Qt's Windows and offscreen platforms. Avoid
 // changing a value just because the pointer is over it while scrolling.
@@ -67,11 +98,11 @@ QMap<QString,QString> devices{{"auto","自动 · 优先硬件"},{"cpu","软件�
 
 SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     setObjectName("panel");
-    setFixedWidth(352);
+    setFixedWidth(354);
     auto *v=new QVBoxLayout(this);
-    v->setContentsMargins(0,0,0,0);v->setSpacing(0);
+    v->setContentsMargins(0,0,0,10);v->setSpacing(0);
     auto *head=new QHBoxLayout;
-    head->setContentsMargins(23,18,17,12);
+    head->setContentsMargins(20,17,18,13);
     heading=text("输出设置","heading");
     head->addWidget(heading);
     head->addStretch();
@@ -88,9 +119,10 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     auto *body=new QWidget;
     body->setObjectName("panelBody");
     content=new QVBoxLayout(body);
-    content->setContentsMargins(23,4,21,16);
-    content->setSpacing(13);
+    content->setContentsMargins(20,4,19,4);
+    content->setSpacing(11);
     scroll->setWidget(body);
+    scroll->viewport()->setAutoFillBackground(false);body->setAutoFillBackground(false);
     v->addWidget(scroll);
     preset=combo();preset->setObjectName("preset");
     for(const auto &p:presets())preset->addItem(p.label);
@@ -108,16 +140,12 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     depth=combo();chroma=combo();speed=combo();matrix=combo();
     for(const auto &s:QStringList{"mp4","mov","mkv","webm"}) format->addItem(formatName(s),s);
 
-    modes=new QFrame;
-    modes->setObjectName("segments");
-    auto *segments=new QHBoxLayout(modes);
-    segments->setContentsMargins(3,3,3,3);segments->setSpacing(1);
-    mode=new QButtonGroup(this);
+    auto *segments=new Segments;
+    modes=segments;
+    mode=segments->group;
     for(const auto &s:QStringList{"按画质","目标大小","指定码率"}){
         auto *item=button(s,"segment");
-        item->setCheckable(true);
-        mode->addButton(item,mode->buttons().size());
-        segments->addWidget(item,1);
+        segments->add(item,int(mode->buttons().size()));
     }
     content->addWidget(modes);
     connect(mode,&QButtonGroup::idClicked,this,[this](int id){
@@ -157,6 +185,8 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     amount->addWidget(estimateBefore);amount->addWidget(estimateAfter);
     amount->addStretch();
     card->addLayout(amount);
+    sizeBar=new SizeBar;
+    card->addWidget(sizeBar);
     auto *bottom=new QHBoxLayout;
     estimateRatio=text({},"estimateRatio");estimateRange=text({},"muted");
     bottom->addWidget(estimateRatio);bottom->addStretch();bottom->addWidget(estimateRange);
@@ -248,6 +278,7 @@ void SettingsPanel::showEstimate(const SizeEstimate &e,bool hasFiles){
     estimateBox->setVisible(show);
     if(!show)return;
     const bool valid=e.valid();
+    sizeBar->setVisible(valid);
     for(auto *label:{estimateBefore,estimateAfter,estimateChange,estimateRatio,estimateRange})
         label->setVisible(valid);
     if(!valid){
@@ -260,11 +291,8 @@ void SettingsPanel::showEstimate(const SizeEstimate &e,bool hasFiles){
     estimateBefore->setText(estimateLabel(e.original)+"   →");
     estimateAfter->setText("约 "+estimateLabel(e.expected));
     estimateChange->setText(e.change());
-    const QString color=e.percentage()>100.5?"#a44612":e.percentage()<99.5?"#087653":"#656f80";
-    if(estimateChange->property("tone").toString()!=color){
-        estimateChange->setProperty("tone",color);
-        estimateChange->setStyleSheet("color:"+color);
-    }
+    setEstimateTone(estimateChange,e.percentage());
+    sizeBar->setEstimate(e);
     estimateRatio->setText(e.relativeSize());
     estimateRange->setText("参考 "+estimateLabel(e.low)+" – "+estimateLabel(e.high));
     const QString detail=QString("原片大小 / 预计大小 ≈ %1 : 1\n").arg(e.original/e.expected,0,'g',3)

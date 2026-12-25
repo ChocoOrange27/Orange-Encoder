@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mainwindow.h"
 #include "preview.h"
+#include "glass.h"
 
 namespace oe {
 namespace {
@@ -154,30 +155,31 @@ void MainWindow::closeEvent(QCloseEvent *e){
     closing=true;worker.cancel();probe.kill();e->accept();
 }
 void MainWindow::setup(){
-    auto *central=new QWidget;
+    auto *central=new GlassCanvas;
     setCentralWidget(central);
     auto *root=new QVBoxLayout(central);
-    root->setSpacing(0);root->setContentsMargins(0,0,0,0);
+    root->setSpacing(0);root->setContentsMargins(16,0,16,15);
     auto *header=widget("header");
     auto *bar=new QHBoxLayout(header);
-    bar->setContentsMargins(25,14,21,14);bar->setSpacing(10);
+    bar->setContentsMargins(7,13,1,13);bar->setSpacing(10);
     auto *logo=text("");logo->setPixmap(qApp->windowIcon().pixmap(30));
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
     bar->addStretch();
+    bar->addWidget(themeControl(),0,Qt::AlignVCenter);
     auto *about=button("关于","ghost","info");
     bar->addWidget(about);
     connect(about,&QPushButton::clicked,this,[this]{showAbout(this);});
     root->addWidget(header);
-    root->addWidget(rule());
-    auto *center=new QHBoxLayout;center->setSpacing(0);
+    auto *center=new QHBoxLayout;center->setSpacing(14);
     root->addLayout(center,1);
-    auto *left=new QVBoxLayout;
-    left->setContentsMargins(24,19,24,21);left->setSpacing(14);
-    center->addLayout(left,1);
-    divider=widget("rule");divider->setFixedWidth(1);
-    center->addWidget(divider);
+    auto *queuePane=widget("queue");
+    auto *left=new QVBoxLayout(queuePane);
+    left->setContentsMargins(15,14,15,14);left->setSpacing(12);
+    center->addWidget(queuePane,1);
+    central->frost(queuePane);
     panel=new SettingsPanel;
     center->addWidget(panel);
+    central->frost(panel);
     panel->edit(batch,nullptr,{});
     connect(panel,&SettingsPanel::dismissed,this,[this]{selectPanel(0);});
     connect(panel,&SettingsPanel::adjustingChanged,this,[this]{
@@ -204,7 +206,7 @@ void MainWindow::setup(){
     });
     fileTools=new QWidget;
     auto *line=new QHBoxLayout(fileTools);
-    line->setContentsMargins(0,0,0,0);line->setSpacing(9);
+    line->setContentsMargins(5,0,0,0);line->setSpacing(9);
     line->addWidget(text("视频队列","heading"));
     numFiles=text({},"count");line->addWidget(numFiles,0,Qt::AlignVCenter);
     line->addStretch();
@@ -218,10 +220,9 @@ void MainWindow::setup(){
     auto *empty=widget("drop");
     auto *drop=new QVBoxLayout(empty);
     drop->setAlignment(Qt::AlignCenter);drop->setSpacing(9);
-    auto *film=text("");film->setPixmap(welcomeArt());
-    drop->addWidget(film,0,Qt::AlignCenter);
+    drop->addWidget(welcomeArt(),0,Qt::AlignCenter);
     drop->addWidget(text("拖入视频，开始转码","hero"),0,Qt::AlignCenter);
-    drop->addWidget(text("支持批量添加视频或文件夹","help"),0,Qt::AlignCenter);
+    drop->addWidget(text("可一次添加多个视频或整个文件夹","help"),0,Qt::AlignCenter);
     drop->addSpacing(14);
     auto *buttons=new QHBoxLayout;buttons->setSpacing(10);
     auto *open=button("选择视频","primary","plus");
@@ -229,7 +230,7 @@ void MainWindow::setup(){
     buttons->addWidget(open);buttons->addWidget(dir);
     drop->addLayout(buttons);
     drop->addSpacing(11);
-    drop->addWidget(text("MP4    MOV    MKV    WebM    AVI   等格式","tiny"),0,Qt::AlignCenter);
+    drop->addWidget(text("MP4    ·    MOV    ·    MKV    ·    WebM    ·    AVI","tiny"),0,Qt::AlignCenter);
     connect(open,&QPushButton::clicked,this,&MainWindow::chooseFiles);
     connect(dir,&QPushButton::clicked,this,[this]{
         auto path=QFileDialog::getExistingDirectory(this,"添加文件夹");
@@ -240,11 +241,14 @@ void MainWindow::setup(){
     rows=new QWidget;list=new QVBoxLayout(rows);
     list->setSpacing(0);list->setContentsMargins(0,0,0,0);
     scroll->setWidget(rows);stage->addWidget(scroll);
+    scroll->viewport()->setAutoFillBackground(false);rows->setAutoFillBackground(false);
+    root->addSpacing(7);
     progress=new QProgressBar;progress->setTextVisible(false);progress->setFixedHeight(4);root->addWidget(progress);progress->hide();
-    root->addWidget(rule());
+    root->addSpacing(7);
     auto *footer=widget("footer");
+    central->frost(footer);
     auto *f=new QHBoxLayout(footer);
-    f->setContentsMargins(24,14,22,14);f->setSpacing(12);
+    f->setContentsMargins(17,11,12,11);f->setSpacing(12);
     folder=button("输出位置","plain","folder");f->addWidget(folder);
     destination=new Elide({},"muted");f->addWidget(destination,1);
     folderReset=button("恢复默认","small");f->addWidget(folderReset);
@@ -268,10 +272,19 @@ void MainWindow::chooseFiles(){
     const QString filter="视频文件 (*."+extensions().join(" *.")+");;所有文件 (*)";
     addPaths(QFileDialog::getOpenFileNames(this,"添加视频",{},filter));
 }
-void MainWindow::dragEnterEvent(QDragEnterEvent *e){
-    if(!encoding && e->mimeData()->hasUrls()) e->acceptProposedAction();
+void MainWindow::highlightDrop(bool active){
+    auto *area=stage->widget(0);
+    area->setProperty("dragging",active);
+    area->style()->unpolish(area);area->style()->polish(area);area->update();
 }
+void MainWindow::dragEnterEvent(QDragEnterEvent *e){
+    if(!encoding && e->mimeData()->hasUrls()){
+        e->acceptProposedAction();highlightDrop(true);
+    }
+}
+void MainWindow::dragLeaveEvent(QDragLeaveEvent *e){highlightDrop(false);e->accept();}
 void MainWindow::dropEvent(QDropEvent *e){
+    highlightDrop(false);
     if(encoding)return;
     QStringList files;
     for(const auto &url:e->mimeData()->urls())if(url.isLocalFile())files<<url.toLocalFile();
@@ -470,10 +483,10 @@ void MainWindow::updateSummary(){
     go->setEnabled(encoding?!stopping:idle&&count>0);
     progress->setVisible(encoding);
     if(encoding){
-        go->setText(stopping?"正在停止":"停止全部");go->setIcon(symbol("stop",Qt::white));
+        go->setText(stopping?"正在停止":"停止全部");setGlyph(go,"stop");
         return;
     }
-    go->setIcon(symbol("play",Qt::white));
+    setGlyph(go,"play");
     go->setText(count&&done==count?"再次转码":count&&!pending?"重试失败项":"开始转码");
     if(clips.isEmpty())summary->setText(probing.isEmpty()?"":"正在读取视频…");
     else summary->setText(QString("%1 段视频   ·   %2 个输出").arg(clips.size()).arg(count)
@@ -486,7 +499,7 @@ QWidget *MainWindow::versionLine(int i,int j){
     auto *wrap=widget("version");
     wrap->setProperty("selected",id==selected);
     auto *line=new QHBoxLayout(wrap);
-    line->setContentsMargins(13,9,10,9);line->setSpacing(8);
+    line->setContentsMargins(11,11,8,11);line->setSpacing(6);
     const auto &c=clips[i];
     const auto &m=c.media;
     if(!j){
@@ -522,7 +535,7 @@ QWidget *MainWindow::versionLine(int i,int j){
         int idx=matchingPreset(v.options)+1;
         if(!idx){options->addItem(planLabel(v.options));idx=options->count()-1;}
         options->setCurrentIndex(v.linked?0:idx);
-        options->setFixedWidth(145);
+        options->setFixedWidth(142);
         connect(options,&QComboBox::activated,this,[this,id](int row){
             if(row>presets().size())return;
             setOptions(id,row?fromPreset(row-1):batch,!row);
@@ -562,7 +575,7 @@ QWidget *MainWindow::versionLine(int i,int j){
             auto *remove=button("","tool","close");remove->setToolTip("移出队列");remove->setAccessibleName("移除 "+fileLabel(m.path));
             connect(remove,&QPushButton::clicked,this,[this,i]{removeClip(i);});line->addWidget(remove);
         }else{
-            auto *remove=button("移除","small","close");remove->setMinimumWidth(92);
+            auto *remove=button("移除","small","close");remove->setMinimumWidth(90);
             remove->setToolTip("从队列中移除当前版本，保留已导出的文件");
             connect(remove,&QPushButton::clicked,this,[this,i,id]{
                 clips[i].versions.removeIf([id](const Version &v){return v.id==id;});
@@ -617,15 +630,14 @@ void MainWindow::rebuild(){
     if(!clips.isEmpty()){
         auto *group=widget("stack");
         auto *items=new QVBoxLayout(group);
-        items->setContentsMargins(1,1,1,1);items->setSpacing(0);
+        items->setContentsMargins(0,0,0,0);items->setSpacing(9);
         for(int i=0;i<clips.size();++i){
-            if(i>0)items->addWidget(rule());
             items->addWidget(clipCard(i));
         }
         list->addWidget(group);
     }
     list->addStretch();
-    panel->setVisible(!encoding);divider->setVisible(!encoding);
+    panel->setVisible(!encoding);
     updateSummary();
     QTimer::singleShot(0,scroll,[this,oldScroll]{
         scroll->verticalScrollBar()->setValue(oldScroll);

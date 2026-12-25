@@ -3,12 +3,17 @@
 #include <QtWidgets>
 namespace oe {
 void installStyle(QApplication &app);
-QIcon symbol(const QString &name, const QColor &color = QColor("#5d6169"));
+bool darkMode();
+void setDarkMode(bool dark);
+QIcon symbol(const QString &name, const QColor &color = {});
+void setGlyph(QPushButton *button, const QString &glyph);
+void setEstimateTone(QLabel *label, double percent);
 QPushButton *button(const QString &label, const QString &style = "plain",
                     const QString &glyph = {}, QWidget *parent = nullptr);
 QLabel *text(const QString &s, const QString &role = {});
 QFrame *rule();
-QPixmap welcomeArt();
+QWidget *welcomeArt();
+QWidget *themeControl();
 QComboBox *combo();
 void clearLayout(QLayout *layout);
 void showAbout(QWidget *parent);

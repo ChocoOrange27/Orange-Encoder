@@ -44,7 +44,7 @@ python scripts/package.py --qt-root $prefix --engine $engine
 ## 4. 验证交付文件
 
 ```powershell
-python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.3.0-windows-x64
+python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.4.0-windows-x64
 ```
 
 脚本把便携包复制到临时中文路径，限制子进程的 PATH，加入测试程序和 Qt 离屏插件，再生成测试视频。结果及日志保存在控制台显示的目录。使用 `--out` 指定新的空目录。在支持 NVIDIA 和 Intel 硬编的电脑上追加 `--hardware` 可检查 H.264、H.265 以及 NVENC AV1。普通测试无需专用 GPU。完整使用场景和手工验收见 [TESTING.md](TESTING.md)。

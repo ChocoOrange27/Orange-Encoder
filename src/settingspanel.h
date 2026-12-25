@@ -5,6 +5,7 @@
 #include "ui.h"
 
 namespace oe {
+class SizeBar;
 class SettingsPanel final : public QFrame {
     Q_OBJECT
 public:
@@ -28,6 +29,7 @@ private:
     bool loading = false;
     QLabel *subject, *hint, *heading, *qualityTitle, *qualityHelp;
     QFrame *estimateBox;
+    SizeBar *sizeBar;
     QLabel *estimateTitle,*estimateBefore,*estimateAfter,*estimateChange,*estimateRatio,*estimateRange;
     QWidget *advanced, *tracks, *qualityArea, *modes;
     QPushButton *back, *preview;
