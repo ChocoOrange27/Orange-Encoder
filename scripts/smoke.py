@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Windows integration tests. Use fresh synthetic inputs, never a user's videos."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def verify(condition, note):
+    if not condition:
+        raise RuntimeError(note)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, default=ROOT / "build")
+    parser.add_argument("--qt-root", type=Path, default=Path("C:/msys64/ucrt64"))
+    parser.add_argument("--portable", type=Path, required=True, help="Unpacked portable directory")
+    parser.add_argument("--hardware", action="store_true", help="Also require NVENC and Quick Sync")
+    parser.add_argument("--out", type=Path, help="New empty directory for samples and reports")
+    args = parser.parse_args()
+    base = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="orange-smoke-"))
+    base.mkdir(parents=True, exist_ok=True)
+    verify(not any(base.iterdir()), "Use an empty output directory")
+    app = base / "离线测试 环境"
+    shutil.copytree(args.portable.resolve(), app)
+    # No external FFmpeg, Qt or MSYS2 binaries on PATH. Add only the offscreen test plugin.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("QT_")}
+    env.update(PATH=os.path.join(os.environ["SystemRoot"], "System32"), QT_QPA_PLATFORM="offscreen",
+               QT_FORCE_STDERR_LOGGING="1")
+    verify(not shutil.which("ffmpeg.exe", path=env["PATH"]), "Unexpected system ffmpeg")
+    plugins = args.qt_root / "share/qt6/plugins"
+    shutil.copy2(plugins / "platforms/qoffscreen.dll", app / "plugins/platforms")
+    cli = Path(shutil.copy2(args.build / "orange_tests.exe", app))
+    gui = Path(shutil.copy2(args.build / "orange_ui_tests.exe", app))
+    encoder, probe = (app / "engine" / name for name in ("ffmpeg.exe", "ffprobe.exe"))
+    print("Test data:", base, flush=True)
+    gallery, queue, out = base / "样片 01", base / "队列", base / "输出"
+    for folder in [gallery, queue, out]:
+        folder.mkdir()
+
+    def run(*cmd):
+        result = subprocess.run(cmd, cwd=base, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)
+        with (base / "tests.log").open("ab") as f:
+            f.write((" ".join(map(str, cmd)) + "\n").encode("utf8") + result.stderr)
+        if result.returncode:
+            print(result.stderr[-2400:].decode("utf8", errors="replace"))
+            raise RuntimeError(f"{cmd[0]} returned {result.returncode}")
+        return result.stdout
+
+    def ffmpeg(*params):
+        return run(encoder, "-nostdin", "-n", "-v", "error", "-xerror", *params)
+
+    def streams(path):
+        info = json.loads(run(probe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path))
+        ffmpeg("-i", path, "-map", "0:v", "-map", "0:a?", "-f", "null", "-")
+        return info["streams"], float(info["format"]["duration"])
+
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    source, landscape, portrait = gallery / "海岸线 多轨.mkv", gallery / "晨光.mov", gallery / "竖屏无声.mp4"
+    srt = gallery / "字幕.srt"
+    srt.write_text("1\n00:00:00,400 --> 00:00:04,100\nOrange Encoder 测试字幕\n", encoding="utf8")
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=6",
+           "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
+           "-f", "lavfi", "-i", "sine=frequency=650:sample_rate=48000:duration=6", "-i", srt,
+           "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-metadata:s:a:0", "language=zho",
+           "-metadata:s:a:1", "language=eng", "-metadata:s:s:0", "language=zho", "-disposition:a:0", "0",
+           "-disposition:a:1", "default", "-c:v", "libx264", "-c:a", "aac", "-c:s", "srt", source)
+    for path, size in [(landscape, "800x450"), (portrait, "360x640")]:
+        ffmpeg("-f", "lavfi", "-i", f"testsrc2=s={size}:r=25:d=3", "-c:v", "libx264", path)
+    inputs = [source, landscape, portrait]
+    before = [digest(p) for p in inputs]
+
+    def check(index, codec, ext, mode, device="cpu"):
+        prior = set(out.iterdir())
+        run(cli, source, out, str(index), device, mode)
+        [file] = set(out.iterdir()) - prior
+        tracks, duration = streams(file)
+        video = tracks[0]
+        verify(abs(duration-6) < .20, file)
+        verify(file.suffix == "." + ext and video["codec_name"] == codec, file)
+        if mode == "tracks":
+            verify(len(tracks) == 4 and tracks[3]["codec_type"] == "subtitle", file)
+            expected_audio = "opus" if ext == "webm" else "pcm_s24le" if codec == "prores" else "aac"
+            verify(all(s["codec_name"] == expected_audio for s in tracks[1:3]), file)
+        if mode == "deep":
+            verify(video["height"] == 240 and video["avg_frame_rate"] == "24/1", file)
+            verify("10" in video["pix_fmt"] and video.get("color_space") == "bt709", file)
+        if mode == "size":
+            verify(.8e6 < file.stat().st_size < 1.2e6, "Unexpected size for fixture")
+        if mode == "bitrate":
+            verify(len(tracks) == 1, file)
+        if mode == "4444":
+            verify(video["pix_fmt"].startswith("yuv444"), file)
+        print(f"{device:6} {mode:8} {codec:6} {ext:4} {video['pix_fmt']:14} {file.stat().st_size:9} B", flush=True)
+
+    run(cli)
+    presets = [("h264", "mp4"), ("hevc", "mp4"), ("hevc", "mkv"), ("vp9", "webm"),
+               ("av1", "webm"), ("prores", "mov"), ("h264", "mov")]
+    for n, (codec, extension) in enumerate(presets):
+        check(n, codec, extension, "tracks")
+    for n in (0, 1, 3, 4):
+        check(n, *presets[n], "deep")
+    check(0, "h264", "mp4", "size")
+    check(0, "h264", "mp4", "bitrate")
+    check(1, "hevc", "mov", "mov")
+    check(0, "h264", "mkv", "mkv")
+    check(0, "h264", "mp4", "copy")
+    check(5, "prores", "mov", "4444")
+    if args.hardware:
+        for device in ("nvenc", "qsv"):
+            check(0, *presets[0], "size", device)
+            check(1, *presets[1], "deep", device)
+        check(4, *presets[4], "deep", "nvenc")
+    run(gui, queue, *inputs)
+    verify(before == [digest(p) for p in inputs] == [digest(queue / p.name) for p in inputs], "Source changed")
+    outputs = [p for p in queue.iterdir() if p.suffix in (".mp4", ".mov", ".mkv") and not (gallery / p.name).exists()]
+    verify(len(outputs) == 8 and not list(queue.glob(".orange-*")), "Unexpected queue output")
+    for path in outputs:
+        streams(path)
+    print("PASS — originals unchanged, all outputs decoded", flush=True)
+
+
+if __name__ == "__main__":
+    main()

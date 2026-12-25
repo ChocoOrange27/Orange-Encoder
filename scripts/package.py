@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Assemble a Windows UCRT64 portable build. Only traverse our own runtime roots."""
+import argparse
+import hashlib
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.search(r"project\(OrangeEncoder VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
+BUNDLE = f"Orange-Encoder-{VERSION}-windows-x64"
+
+
+def deploy(prefix, engine, build, out):
+    out.mkdir(parents=True, exist_ok=False)
+    runtime = prefix / "bin"
+    dependencies = {f.name.lower(): f for f in runtime.glob("*.dll")}
+    system = Path(os.environ["SystemRoot"]) / "System32"
+
+    def copy(src, folder):
+        folder.mkdir(exist_ok=True, parents=True)
+        dst = folder / src.name
+        shutil.copy2(src, dst)
+        return dst
+
+    def collect(seeds, folder):
+        # ffmpeg.exe and the GUI run in separate processes with different DLL search roots.
+        pending = list(seeds)
+        known = {p.name.lower() for p in seeds}
+        while pending:
+            file = pending.pop()
+            data = subprocess.check_output([runtime / "objdump.exe", "-p", file])
+            for entry in re.findall(rb"DLL Name:\s*(\S+)", data):
+                name = entry.decode("ascii").lower()
+                if name in known:
+                    continue
+                known.add(name)
+                if name in dependencies:
+                    pending.append(copy(dependencies[name], folder))
+                elif not (name.startswith(("api-ms-", "ext-ms-")) or (system / name).is_file()):
+                    raise RuntimeError(f"{file.name} imports unavailable {name}")
+
+    app = copy(build / "OrangeEncoder.exe", out)
+    subprocess.run([runtime / "strip.exe", "-s", app], check=True)
+    plugins = prefix / "share/qt6/plugins"
+    gui = [app]
+    for subpath in ("platforms/qwindows.dll", "imageformats/qico.dll"):
+        gui.append(copy(plugins / subpath, out / "plugins" / Path(subpath).parent))
+    # Use the Windows GDI font database. DirectWrite enumeration is memory-heavy
+    # on workstations with large installed font collections.
+    (out / "qt.conf").write_text(
+        "[Paths]\nPrefix=.\nPlugins=plugins\n[Platforms]\nWindowsArguments=fontengine=gdi\n",
+        encoding="ascii")
+    collect(gui, out)
+    tools = out / "engine"
+    binaries = [copy(engine / filename, tools) for filename in ("ffmpeg.exe", "ffprobe.exe")]
+    for lib in ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swresample", "swscale"):
+        [file] = engine.glob(f"{lib}-*.dll")
+        binaries.append(copy(file, tools))
+    collect(binaries, tools)
+
+    runtime_env = dict(os.environ, PATH=str(system))
+    for exe in binaries[:2]:
+        subprocess.run([exe, "-version"], check=True, env=runtime_env, cwd=tools, stdout=subprocess.DEVNULL)
+
+    copy(ROOT / "LICENSE", out)
+    copy(ROOT / "README.md", out)
+    shutil.copytree(ROOT / "docs", out / "docs")
+    licenses = out / "licenses"
+    shutil.copytree(ROOT / "third_party", licenses)
+    copy(ROOT / "docs/THIRD_PARTY.md", licenses)
+    copy(ROOT / "docs/sources.tsv", licenses)
+    packages = (
+        "qt6-base libgcc libstdc++ libwinpthread libb2 brotli bzip2 double-conversion "
+        "freetype gettext-runtime glib2 graphite2 harfbuzz libffi libiconv libpng md4c pcre2 "
+        "zlib zstd dav1d libvpl svt-av1 opus ffnvcodec-headers amf-headers"
+    ).split()
+    for name in packages:
+        shutil.copytree(prefix / "share/licenses" / name, licenses / name)
+    print(f"{out}  {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()):,} bytes")
+
+
+def archive(folder):
+    dest = folder.with_name(folder.name + ".zip")
+    with zipfile.ZipFile(dest, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                z.write(path, path.relative_to(folder.parent))
+    print(dest, dest.stat().st_size, "SHA256", hashlib.sha256(dest.read_bytes()).hexdigest())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--qt-root", type=Path, default=Path("C:/msys64/ucrt64"))
+    parser.add_argument("--engine", required=True, type=Path, help="FFmpeg installation bin directory")
+    parser.add_argument("--build", type=Path, default=ROOT / "build")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist" / BUNDLE)
+    parser.add_argument("--no-zip", action="store_true")
+    args = parser.parse_args()
+    deploy(args.qt_root.resolve(), args.engine.resolve(), args.build.resolve(), args.out.resolve())
+    if not args.no_zip:
+        archive(args.out.resolve())
+
+
+if __name__ == "__main__":
+    main()
