@@ -38,6 +38,29 @@ int main(int argc,char **argv) {
         idle();
         window.grab().save(scratch.filePath(name+".png"));
     };
+    // Popups have a separate top-level window. Capture only the application's
+    // two surfaces, at their actual relative positions and screen scale.
+    auto menuCapture=[&](QComboBox *box,const QString &name){
+        idle();
+        auto *popup=box->view()->window();
+        QPixmap image=window.grab();
+        QPainter painter(&image);
+        painter.drawPixmap(window.mapFromGlobal(popup->mapToGlobal(QPoint())),popup->grab());
+        painter.end();
+        image.save(scratch.filePath(name+".png"));
+    };
+    auto menuKey=[&](QComboBox *box,Qt::Key code){
+        QKeyEvent event(QEvent::KeyPress,code,Qt::NoModifier);
+        QApplication::sendEvent(box->view(),&event);idle();
+    };
+    auto menuMouse=[&](QComboBox *box,int row,QEvent::Type type){
+        auto *list=box->view();
+        auto *surface=list->viewport();
+        const QPointF pt=list->visualRect(box->model()->index(row,0)).center();
+        QMouseEvent e(type,pt,surface->mapToGlobal(pt),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(surface,&e);idle();
+    };
     auto button=[&](const QString &s)->QPushButton*{
         for(auto *b:window.findChildren<QPushButton*>())
             if(b->isVisible()&&(b->text()==s||b->accessibleName()==s))return b;
@@ -67,7 +90,33 @@ int main(int argc,char **argv) {
     REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
              .value("dark",true).toBool());
     idle();cap("empty-light");
+    auto *preset=combo("整批预设");
+    REQUIRE(preset&&preset->count()==7&&preset->currentIndex()==0);
+    preset->showPopup();idle();
+    REQUIRE(preset->view()->isVisible());
+    menuMouse(preset,1,QEvent::MouseMove);
+    menuCapture(preset,"presets-light");
+    REQUIRE(preset->currentIndex()==0);
+    const QPoint anchor=preset->mapToGlobal(QPoint(0,preset->height()));
+    const QPoint origin=preset->view()->viewport()->mapToGlobal(QPoint());
+    REQUIRE(qAbs(anchor.x()-origin.x())<=10&&origin.y()>anchor.y()&&origin.y()-anchor.y()<=18);
+    REQUIRE(preset->view()->currentIndex().row()==1);
+    REQUIRE(preset->view()->visualRect(preset->model()->index(6,0)).bottom()<preset->view()->viewport()->height());
+    menuKey(preset,Qt::Key_Escape);
+    REQUIRE(!preset->view()->isVisible()&&preset->currentIndex()==0);
     button("深色模式")->click();
+    idle();idle();
+    preset->showPopup();idle();
+    menuKey(preset,Qt::Key_Home);menuKey(preset,Qt::Key_Down);
+    menuCapture(preset,"presets-dark");
+    REQUIRE(preset->view()->currentIndex().row()==1&&preset->currentIndex()==0);
+    menuKey(preset,Qt::Key_Return);
+    REQUIRE(preset->currentIndex()==1&&!preset->view()->isVisible());
+    preset->showPopup();idle();
+    menuMouse(preset,0,QEvent::MouseMove);
+    menuMouse(preset,0,QEvent::MouseButtonPress);
+    menuMouse(preset,0,QEvent::MouseButtonRelease);
+    REQUIRE(!preset->view()->isVisible()&&preset->currentIndex()==0);
     REQUIRE(oe::darkMode()&&button("深色模式")->isChecked());
     REQUIRE(button("深色模式")->parentWidget()->width()<100);
     window.resize(910,570);cap("empty-compact");
@@ -92,6 +141,11 @@ int main(int argc,char **argv) {
     REQUIRE(!window.findChild<QWidget*>("drop")->property("dragging").toBool());
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
     cap("queue");
+    auto *rowMenu=combo("版本 1 的预设");
+    REQUIRE(rowMenu);
+    rowMenu->showPopup();menuCapture(rowMenu,"version-menu");
+    menuKey(rowMenu,Qt::Key_Escape);
+    REQUIRE(!rowMenu->view()->isVisible()&&rowMenu->currentIndex()==0);
     REQUIRE(window.findChildren<QWidget*>("version").size()==3);
     auto *slider=runner->findChild<QSlider*>();
     REQUIRE(slider&&slider->isVisible()&&slider->value()==2&&slider->maximum()==4);
@@ -208,6 +262,14 @@ int main(int argc,char **argv) {
     REQUIRE(click("音频与字幕"));cap("inspector");
     REQUIRE(click("专业参数"));cap("advanced");
     REQUIRE(combo("位深"));
+    auto *matrix=combo("色彩空间 · YUV 矩阵");
+    REQUIRE(matrix);
+    matrix->showPopup();menuCapture(matrix,"color-menu");
+    REQUIRE(matrix->view()->isVisible());
+    const int menuEnd=matrix->view()->mapToGlobal(QPoint(0,matrix->view()->height())).y();
+    REQUIRE(menuEnd<=window.mapToGlobal(QPoint(0,window.height())).y());
+    menuKey(matrix,Qt::Key_Escape);
+    REQUIRE(!matrix->view()->isVisible()&&matrix->currentIndex()==0);
     REQUIRE(click("专业参数"));
     window.resize(920,600);cap("compact");
     REQUIRE(window.size()==QSize(920,600));

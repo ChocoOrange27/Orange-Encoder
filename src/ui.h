@@ -15,6 +15,7 @@ QFrame *rule();
 QWidget *welcomeArt();
 QWidget *themeControl();
 QComboBox *combo();
+void addPresetItem(QComboBox *box,const QString &title,const QString &format,const QString &codec);
 void clearLayout(QLayout *layout);
 void showAbout(QWidget *parent);
 } // namespace oe

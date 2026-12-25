@@ -125,7 +125,7 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     scroll->viewport()->setAutoFillBackground(false);body->setAutoFillBackground(false);
     v->addWidget(scroll);
     preset=combo();preset->setObjectName("preset");
-    for(const auto &p:presets())preset->addItem(p.label);
+    for(const auto &p:presets())addPresetItem(preset,p.title,p.format,p.codec);
     content->addWidget(preset);
     connect(preset,&QComboBox::activated,this,[this](int i){
         if(i<0||i>=presets().size())return;
@@ -363,7 +363,7 @@ void SettingsPanel::refresh(){
     if(preset->count()>presets().size())preset->removeItem(presets().size());
     int n=0;
     while(n<presets().size()&&(presets()[n].format!=o.format||presets()[n].codec!=o.codec))++n;
-    if(n==presets().size()) preset->addItem("自定义  ·  "+planLabel(o));
+    if(n==presets().size())addPresetItem(preset,"自定义",o.format,o.codec);
     preset->setCurrentIndex(n);
     mode->button(int(o.mode))->setChecked(true);
     quality->setValue(qualityStep(o));factor->setValue(o.quality);

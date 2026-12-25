@@ -1,16 +1,18 @@
 # Orange Encoder
 
-轻量的本地视频转码与压缩工具。Windows x64 便携版内置精简的 FFmpeg 和 ffprobe，解压后即可离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
+轻量的本地视频转码与压缩工具。Windows x64 安装版和便携版都内置精简的 FFmpeg 和 ffprobe，支持离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
+
+**[下载 Windows 安装包或便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/latest)**　选择以 `windows-x64-setup.exe` 结尾的安装程序，或以 `windows-x64.zip` 结尾的免安装包。当前安装包未做代码签名，可使用同一版本的 `SHA256SUMS.txt` 核对文件。
 
 ![拖动画质滑杆时实时预估各段视频的输出大小和节省比例](docs/preview.png)
 
 首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。玻璃面板的背景由程序在本地绘制，不会读取桌面画面。
 
-[查看启动界面](docs/welcome.png) · [查看浅色模式](docs/light.png)
+[查看启动界面](docs/welcome.png) · [查看浅色模式](docs/light.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
 
 ## 快速上手
 
-1. 完整解压 Windows 便携包，运行 `OrangeEncoder.exe`。请把 `engine`、`plugins` 和 DLL 保留在原位。GitHub 的源码压缩包需要先[构建](docs/BUILD.md)。
+1. 安装版默认装到当前用户的 `%LOCALAPPDATA%\Programs\Orange Encoder`，可以从开始菜单启动，在 Windows 的「已安装的应用」中卸载。便携版请完整解压后运行 `OrangeEncoder.exe`，保留 `engine`、`plugins` 和 DLL 的相对位置。GitHub 的源码压缩包需要先[构建](docs/BUILD.md)。
 2. 拖入视频、文件夹，或按 `Ctrl+O` 添加视频。文件夹只扫描当前层。选择默认的「通用分享」即可导出 MP4。
 3. 在右侧拖动画质滑杆，向左缩小文件，向右保留更多细节。要限制体积时，点「目标大小」并填入**每个文件**的目标 MB 数，再点「开始转码」。
 4. 默认保存到原文件夹，可在底部统一更改输出位置。导出先写入临时目录，检查编码、轨道数、位深和时长后再保存。同名输出会自动编号。
@@ -36,6 +38,8 @@
 ![拖动分隔线对比原片和试编码画面](docs/compare.png)
 
 ## 选用合适的格式
+
+展开「输出设置」顶部的预设菜单，按用途选择。格式和视频编码分列显示，橙色勾号标记已选预设。菜单展开时可以用方向键浏览，按 Enter 确认或 Esc 取消。
 
 | 用途 | 容器 | 视频编码 | 自动音频 |
 | --- | --- | --- | --- |

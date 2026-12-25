@@ -8,13 +8,13 @@
 namespace oe {
 const QList<Preset> &presets() {
     static const QList<Preset> items{
-        {"通用分享  ·  MP4 / H.264","mp4","h264"},
-        {"高效压缩  ·  MP4 / H.265","mp4","hevc"},
-        {"多轨收藏  ·  MKV / H.265","mkv","hevc"},
-        {"网页视频  ·  WebM / VP9","webm","vp9"},
-        {"网页视频  ·  WebM / AV1","webm","av1"},
-        {"剪辑素材  ·  MOV / ProRes","mov","prores"},
-        {"视频交换  ·  MOV / H.264","mov","h264"}
+        {"通用分享","mp4","h264"},
+        {"高效压缩","mp4","hevc"},
+        {"多轨收藏","mkv","hevc"},
+        {"网页视频","webm","vp9"},
+        {"网页视频","webm","av1"},
+        {"剪辑素材","mov","prores"},
+        {"视频交换","mov","h264"}
     };
     return items;
 }

@@ -16,7 +16,7 @@ struct Options {
     QString matrix, chroma = "420", prores = "2";
     int depth = 0, gop = 0, speed = 1; // speed: fast, balanced, slow
 };
-struct Preset { QString label, format, codec; };
+struct Preset { QString title, format, codec; };
 const QList<Preset> &presets();
 Options fromPreset(int i);
 int balancedQuality(const QString &codec);

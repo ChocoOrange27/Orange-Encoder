@@ -41,10 +41,20 @@ python scripts/package.py --qt-root $prefix --engine $engine
 
 打包器在 `dist` 生成新的目录和 ZIP。已存在的目标不会被覆盖，重打包可用 `--out dist/another-build`。它用 `objdump` 分别追踪 GUI 和 FFmpeg 的 DLL 依赖，并复制 Windows 平台插件、图标插件及许可。使用未打包的开发版本时，可将已打包的 `engine` 文件夹复制到 `build`，并设置 `$env:QT_PLUGIN_PATH = "$prefix\share\qt6\plugins"`。在没有专用引擎目录或便携配置的开发环境中才会查找系统 PATH。
 
-## 4. 验证交付文件
+## 4. 创建安装包
+
+本次使用 MSYS2 UCRT64 版 NSIS 3.13-2，目标为 `amd64-unicode`。在 UCRT64 终端运行 `pacman -S --needed mingw-w64-ucrt-x86_64-nsis`。然后在项目根目录用 PowerShell 执行下面的命令。
 
 ```powershell
-python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.4.0-windows-x64
+python scripts/installer.py --makensis "$prefix\bin\makensis.exe"
+```
+
+使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.4.1-windows-x64-setup.exe`。安装程序使用当前用户的开始菜单和卸载登记项。更新前先退出应用，选择原安装目录。
+
+## 5. 验证交付文件
+
+```powershell
+python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.4.1-windows-x64
 ```
 
 脚本把便携包复制到临时中文路径，限制子进程的 PATH，加入测试程序和 Qt 离屏插件，再生成测试视频。结果及日志保存在控制台显示的目录。使用 `--out` 指定新的空目录。在支持 NVIDIA 和 Intel 硬编的电脑上追加 `--hardware` 可检查 H.264、H.265 以及 NVENC AV1。普通测试无需专用 GPU。完整使用场景和手工验收见 [TESTING.md](TESTING.md)。

@@ -51,28 +51,6 @@ protected:
         p.drawPolyline(QPolygonF{{-4.,-2.},{0.,2.},{4.,-2.}});
     }
 };
-class Choice final : public QComboBox {
-protected:
-    void initStyleOption(QStyleOptionComboBox *option) const override {
-        QComboBox::initStyleOption(option);
-        auto label=currentData(Qt::UserRole+1).toString();
-        if(!label.isEmpty())option->currentText=label;
-    }
-    void paintEvent(QPaintEvent *event) override {
-        QComboBox::paintEvent(event);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(palette().color(QPalette::PlaceholderText),1.6,
-                      Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-        p.translate(width()-15,height()/2.);
-        p.drawPolyline(QPolygonF{{-4.,-2.},{0.,2.},{4.,-2.}});
-    }
-    void wheelEvent(QWheelEvent *event) override {
-        // Scrolling the inspector should never change a setting under the pointer.
-        if (view()->isVisible()) QComboBox::wheelEvent(event);
-        else event->ignore();
-    }
-};
 }
 QIcon symbol(const QString &name, const QColor &tint) {
     const QColor color=tint.isValid()?tint:QColor(darkMode()?"#c5cbd8":"#475067");
@@ -164,16 +142,6 @@ void setEstimateTone(QLabel *label,double percent){
     label->setProperty("tone",tone);
     label->style()->unpolish(label);label->style()->polish(label);label->update();
 }
-QComboBox *combo() {
-    auto *c=new Choice;
-    c->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
-    c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    c->setMinimumContentsLength(1);
-    c->setMaxVisibleItems(14);
-    c->setCursor(Qt::PointingHandCursor);
-    c->setFocusPolicy(Qt::StrongFocus);
-    return c;
-}
 void clearLayout(QLayout *layout){
     while(auto *child=layout->takeAt(0)){
         if(auto *widget=child->widget()){widget->hide();widget->deleteLater();}
@@ -196,6 +164,7 @@ void showAbout(QWidget *parent){
 
 void installStyle(QApplication &app){
     app.setStyle("Fusion");
+    app.setEffectEnabled(Qt::UI_AnimateCombo,false);
     QFont font;
 #ifdef Q_OS_WIN
     font.setFamilies({"Segoe UI","Microsoft YaHei UI"});
@@ -327,9 +296,9 @@ QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus,QComboBox#inline:focus {bord
 QComboBox::drop-down {border:none;width:21px;}
 QComboBox::down-arrow {image:none;width:0;height:0;}
 QComboBox:disabled,QSpinBox:disabled,QDoubleSpinBox:disabled {color:@faint;background:@row;}
-QComboBox QAbstractItemView {background:@base;color:@ink;border:1px solid @edge;outline:0;
-    selection-background-color:@choice;selection-color:@accent;padding:4px;}
-QComboBox QAbstractItemView::item {min-height:28px;}
+QComboBox {combobox-popup:0;}
+QComboBox:on,QComboBox#inline:on {border-color:@focus;background:@field;}
+QComboBox QAbstractItemView {background:transparent;border:0;outline:0;padding:0;}
 QCheckBox {spacing:7px;color:@ink;}
 QScrollArea {border:0;}
 QScrollBar:vertical {background:transparent;width:8px;margin:0 2px 9px 0;}
@@ -346,7 +315,7 @@ QToolTip {padding:5px;color:@ink;background:@base;border:1px solid @edge;}
     struct Swatch {const char *key,*night,*day;};
     static const Swatch colors[]={
         {"@faint","#9499a8","#737a88"},{"@green","#64e5bc","#00654d"},{"@red","#ff998f","#a4201a"},
-        {"@focus","#ffad65","#c45410"},{"@choice","#48342a","#ffeadc"},
+        {"@focus","#ffad65","#c45410"},
         {"@row","rgba(247,248,255,11)","rgba(255,255,255,118)"},
         {"@field","rgba(244,246,255,17)","rgba(255,255,255,167)"},
         {"@hover","rgba(244,246,255,27)","rgba(255,255,255,225)"},
