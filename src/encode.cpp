@@ -18,13 +18,16 @@ const QList<Preset> &presets() {
     };
     return items;
 }
+int balancedQuality(const QString &codec) {
+    if(codec=="vp9" || codec=="av1")return 30;
+    return codec=="hevc"?25:22;
+}
 Options fromPreset(int i) {
     const auto &p = presets().at(i);
     Options o;
     o.format = p.format;
     o.codec = p.codec;
-    if (o.codec == "vp9" || o.codec == "av1") o.quality = 30;
-    if (o.codec == "hevc") o.quality = 25;
+    o.quality = balancedQuality(o.codec);
     if (o.codec == "prores") { o.chroma = "422"; o.device = "cpu"; }
     return o;
 }
@@ -107,6 +110,16 @@ QString outputPath(const QString &folder, const QString &stem, const QString &ex
     return {};
 }
 
+QString effectiveAudioCodec(const Options &o) {
+    return o.audioCodec != "auto" ? o.audioCodec :
+        (o.format == "webm" ? "libopus" : o.codec == "prores" ? "pcm_s24le" : "aac");
+}
+double audioBitRate(const Track &track,const Options &o,const QString &codec) {
+    if(codec=="copy")return track.bitRate;
+    if(codec.startsWith("pcm"))return (codec=="pcm_s24le"?24.:16.) *
+        (o.channels?o.channels:qMax(1,track.channels)) * (o.sampleRate?o.sampleRate:48000);
+    return o.audioKbps*1000.;
+}
 static QStringList audioStreamIds(const Media &m, const Options &o) {
     QStringList ids;
     for (int id : o.audioTracks) {
@@ -174,8 +187,7 @@ Command commandFor(const Media &m, const Options &o, const QString &encoder, con
         return fail("该组合请使用软件编码，或选择 8 位 YUV 4:2:0");
     if (pro && ((o.prores.toInt() >= 4) != (o.chroma == "444")))
         return fail("ProRes 4444 需要 4:4:4，其余规格使用 4:2:2");
-    const QString ac = o.audioCodec != "auto" ? o.audioCodec :
-        (o.format == "webm" ? "libopus" : pro ? "pcm_s24le" : "aac");
+    const QString ac = effectiveAudioCodec(o);
     if (!audioFor(o).contains(ac)) return fail("请改用与输出格式匹配的音频编码");
     const auto audio = audioStreamIds(m,o);
     const bool sized = !pro && !copy && o.mode == Mode::Size;
@@ -190,8 +202,7 @@ Command commandFor(const Media &m, const Options &o, const QString &encoder, con
         if (ac == "copy" && o.format == "webm" && track->codec != "opus" && track->codec != "vorbis")
             return fail("WebM 无法复制该音轨，请使用 Opus");
         a << "-map" << "0:" + id;
-        audioBudget += ac.startsWith("pcm") ? (ac == "pcm_s24le" ? 24 : 16) *
-            (o.channels ? o.channels : qMax(1,track->channels)) * (o.sampleRate ? o.sampleRate : 48000) / 1000 : o.audioKbps;
+        if (sized) audioBudget += int(audioBitRate(*track,o,ac)/1000);
     }
     int sn = 0;
     for (int id : o.subtitles) {

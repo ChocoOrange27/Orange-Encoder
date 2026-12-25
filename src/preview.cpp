@@ -57,23 +57,25 @@ private:
 };
 
 class Preview final : public QDialog {
-    enum Stage { Encoding, Original, Result } stage=Encoding;
+    enum Stage { Encoding, Measuring, Original, Result } stage=Encoding;
     QTemporaryDir scratch;
     Media media;
     Options opts;
+    VideoSamples samples;
     QProcess process;
     QTimer timeout;
     QStringList encoders;
     QString file,current;
     double offset=0, moment=0;
-    QLabel *note,*level;
+    QLabel *note,*level,*sizeHintLabel;
     QFrame *choices;
     QPushButton *apply;
     int pass=0;
     SplitFrame *canvas;
 public:
-    Preview(QWidget *parent,const Media &m,const Options &o,std::function<void(int)> onApply)
-        :QDialog(parent),media(m),opts(o) {
+    Preview(QWidget *parent,const Media &m,const Options &o,const VideoSamples &previous,
+            std::function<void(int,const VideoSamples &)> onApply)
+        :QDialog(parent),media(m),opts(o),samples(previous) {
         setWindowTitle("画质对比 · "+fileLabel(m.path));
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowModality(Qt::WindowModal);
@@ -84,6 +86,8 @@ public:
         head->addWidget(text("画质对比","heading"));
         level=text(qualityName(o),"badge");head->addWidget(level);
         head->addStretch();
+        sizeHintLabel=text({},"name");sizeHintLabel->setObjectName("previewEstimate");
+        head->addWidget(sizeHintLabel);head->addSpacing(12);
         head->addWidget(text(planLabel(o),"muted"));layout->addLayout(head);
         canvas=new SplitFrame;layout->addWidget(canvas,1);
         choices=new QFrame;choices->setObjectName("segments");
@@ -112,7 +116,7 @@ public:
         footer->addWidget(close);
         apply=button("使用此画质","primary");apply->setEnabled(false);
         connect(apply,&QPushButton::clicked,this,[this,onApply]{
-            onApply(opts.quality);accept();
+            onApply(opts.quality,samples);accept();
         });
         footer->addWidget(apply);layout->addLayout(footer);
         timeout.setSingleShot(true);
@@ -126,7 +130,6 @@ public:
         connect(&process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
             finishedStage(code==0&&status==QProcess::NormalExit);
         });
-        opts.audioTracks.clear();opts.subtitles.clear();
         offset=m.duration>3?qMin(m.duration*.3,m.duration-2.):0;
         moment=m.duration>.5?qMin(.65,m.duration*.32):0;
         choices->setEnabled(false);
@@ -144,6 +147,7 @@ private:
         canvas->setObjectName("loading");
         canvas->encoded={};canvas->show();canvas->update();
         level->setText(qualityName(opts));
+        sizeHintLabel->clear();
         note->setText("正在试编码，关闭窗口即可取消。");
         apply->setEnabled(false);choices->setEnabled(false);
         encode();
@@ -153,15 +157,17 @@ private:
         choices->setEnabled(true);
         note->setText("预览失败 · "+why);
     }
-    void launch(const QStringList &args){
-        timeout.start(60000);process.start(tool("ffmpeg"),args);
+    void launch(const QStringList &args,const QString &program="ffmpeg"){
+        timeout.start(60000);process.start(tool(program),args);
     }
     void encode(){
         // Each attempt writes a fresh path in this dialog's private directory.
         if(!file.isEmpty())QFile::remove(file);
         file=scratch.filePath(QString("sample-%1.").arg(++pass)+opts.format);
         current=encoders.takeFirst();
-        auto command=commandFor(media,opts,current,file);
+        auto videoOnly=opts;
+        videoOnly.audioTracks.clear();videoOnly.subtitles.clear();
+        auto command=commandFor(media,videoOnly,current,file);
         if(!command.error.isEmpty())return fail(command.error);
         auto &args=command.args;
         const int input=args.indexOf("-i");
@@ -182,13 +188,25 @@ private:
         timeout.stop();
         const auto data=process.readAllStandardOutput();
         const auto reason=QString::fromUtf8(process.readAllStandardError()).trimmed();
+        if(stage==Measuring){
+            if(ok)samples.record(opts,previewVideoRate(data,media,opts));
+            const auto est=estimateSize(media,opts,samples);
+            if(est.valid())sizeHintLabel->setText("本片预计 "+estimateLabel(est.expected)+"  ·  "+est.change());
+            stage=canvas->original.isNull()?Original:Result;
+            frame();return;
+        }
         if(!ok){
             if(stage==Encoding&&!encoders.isEmpty()){
                 encode();return;
             }
             return fail(reason.isEmpty()?"未能读取此片段。":reason.section('\n',0,0).left(125));
         }
-        if(stage==Encoding){stage=canvas->original.isNull()?Original:Result;frame();return;}
+        if(stage==Encoding){
+            stage=Measuring;
+            launch({"-v","error","-protocol_whitelist","file,pipe","-of","json","-show_entries",
+                    "packet=size,flags:format=duration","-select_streams","v:0","-i",file},"ffprobe");
+            return;
+        }
         QPixmap &dest=stage==Original?canvas->original:canvas->encoded;
         if(!dest.loadFromData(data,"PNG")){
             if(moment>0){moment=0;stage=Original;frame();return;}
@@ -201,8 +219,9 @@ private:
     }
 };
 }
-void compareFrames(QWidget *parent,const Media &source,const Options &settings,std::function<void(int)> apply){
-    auto *window=new Preview(parent,source,settings,apply);
+void compareFrames(QWidget *parent,const Media &source,const Options &settings,const VideoSamples &samples,
+                   std::function<void(int,const VideoSamples &)> apply){
+    auto *window=new Preview(parent,source,settings,samples,apply);
     if(parent->testAttribute(Qt::WA_DontShowOnScreen))window->setAttribute(Qt::WA_DontShowOnScreen);
     window->open();
 }

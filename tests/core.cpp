@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "encode.h"
+#include "estimate.h"
 #include "runner.h"
 #include <QCoreApplication>
 #include <QFile>
@@ -16,8 +17,8 @@ int main(int argc, char **argv) {
     auto sample = parseMedia(R"({"format":{"duration":"120.0"},"streams":[
         {"index":0,"codec_type":"video","width":64,"height":64,"disposition":{"attached_pic":1}},
         {"index":1,"codec_type":"video","codec_name":"h264","width":1920,"height":1080,
-         "side_data_list":[{"rotation":-90}],"avg_frame_rate":"30000/1001","pix_fmt":"yuv420p"},
-        {"index":2,"codec_type":"audio","codec_name":"aac","channels":2},
+         "side_data_list":[{"rotation":-90}],"avg_frame_rate":"30000/1001","pix_fmt":"yuv420p","bit_rate":"7500000"},
+        {"index":2,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"BPS":"96000"}},
         {"index":3,"codec_type":"audio","codec_name":"ac3","channels":2,"disposition":{"default":1}},
         {"index":4,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle"}
     ]})","D:/测试 空格/样 片.mkv",err);
@@ -26,6 +27,49 @@ int main(int argc, char **argv) {
     CHECK(m.width==1080 && m.videoIndex==1 && m.height==1920);
     CHECK(m.defaultAudio()==3 && qAbs(m.fps-29.97)<.01);
     CHECK(!parseMedia("{}","bad.mp4",err));
+    CHECK(m.videoBitRate==7500000&&m.audio[0].bitRate==96000);
+    m.bytes=120000000;
+    {
+        Options opt;
+        auto normal=estimateSize(m,opt);
+        CHECK(normal.valid()&&normal.low<normal.expected&&normal.high>normal.expected);
+        opt.quality=34;
+        auto small=estimateSize(m,opt);
+        opt.quality=14;
+        auto large=estimateSize(m,opt);
+        CHECK(small.expected<normal.expected&&normal.expected<large.expected);
+        CHECK(small.change().startsWith("节省")&&large.change().startsWith("增大"));
+        opt.quality=22;
+        opt.audioTracks.clear();
+        CHECK(estimateSize(m,opt).expected<normal.expected);
+        opt.audioTracks={2,3};
+        CHECK(estimateSize(m,opt).expected>normal.expected);
+        opt.audioTracks={2};
+        opt.audioCodec="copy";
+        CHECK(estimateSize(m,opt).expected<normal.expected);
+        opt.audioCodec="pcm_s24le";opt.format="mkv";
+        CHECK(estimateSize(m,opt).expected>normal.expected);
+        opt=Options();opt.height=720;opt.fps=24;
+        CHECK(estimateSize(m,opt).expected<normal.expected);
+        VideoSamples samples;
+        const auto rate=previewVideoRate(R"({"format":{"duration":"1.4"},"packets":[
+            {"size":"60000","flags":"K__"},{"size":"10000","flags":"___"}]})",m,opt);
+        CHECK(rate>0&&rate<400000);
+        samples.record(opt,rate);
+        CHECK(estimateSize(m,opt,samples).sampled==1);
+        opt.height=1080;
+        CHECK(!samples.matches(opt)&&!estimateSize(m,opt,samples).sampled);
+        SizeEstimate sum;
+        sum.include(small);sum.include(large,false);
+        CHECK(sum.original==m.bytes&&sum.outputs==2);
+        CHECK(qAbs(sum.percentage()-(small.percentage()+large.percentage()))<.0001);
+        auto bad=m;bad.duration=0;
+        sum.include(estimateSize(bad,opt));
+        CHECK(!sum.valid()&&sum.unavailable==1);
+        opt.mode=Mode::Bitrate;
+        CHECK(!estimateSize(m,opt).valid());
+        CHECK(!estimateSize(m,fromPreset(5)).valid());
+    }
     Options o;
     o.mode=Mode::Size;
     auto plan=commandFor(m,o,"libx264","out.mp4");
@@ -84,6 +128,12 @@ int main(int argc, char **argv) {
     if (argc>=6 && app.arguments()[5]=="copy") {o.codec="copy";o.audioCodec="copy";}
     if (argc>=6 && app.arguments()[5]=="4444") {o.prores="4";o.chroma="444";}
     if (argc>=6 && app.arguments()[5]=="bitrate") {o.mode=Mode::Bitrate;o.bitrate=750;o.audioTracks.clear();}
+    if (argc>=6 && app.arguments()[5].startsWith("quality=")){
+        o.quality=app.arguments()[5].mid(8).toInt();
+        const auto estimate=estimateSize(*real,o);
+        CHECK(estimate.valid());
+        fprintf(stdout,"%.0f %.0f %.0f\n",estimate.expected,estimate.low,estimate.high);
+    }
     worker.start(*real,o,app.arguments()[2]);
     QTimer::singleShot(120000,&app,[&]{app.exit(2);});
     return app.exec();

@@ -202,12 +202,16 @@ QFrame#version {border:0;background:transparent;border-radius:10px;}
 QFrame#version[selected="true"] {background:#fff4e9;border-left:3px solid #f37932;}
 QFrame#drop {background:#ffffff;border:1px dashed #cdd2db;border-radius:15px;}
 QFrame#segments {background:#f0f2f5;border-radius:9px;}
+QFrame#estimate {background:#f5f7fa;border:1px solid #ebedf1;border-radius:10px;}
 QLabel {background:transparent;border:none;color:#20232d;}
 QLabel#brand {font:700 19px 'Segoe UI';letter-spacing:-0.6px;}
 QLabel#hero {font-size:22px;font-weight:650;color:#20232d;}
 QLabel#heading {font-size:18px;font-weight:650;}
 QLabel#name {font-weight:600;font-size:14px;}
-QLabel#muted,QLabel#caption {font-size:12px;color:#697282;}
+QLabel#estimateAfter {font-weight:650;font-size:18px;color:#202632;}
+QLabel#estimateChange {font-size:13px;font-weight:600;}
+QLabel#estimateRatio {font-size:12px;color:#4d5868;}
+QLabel#muted,QLabel#caption,QLabel#estimateTitle {font-size:12px;color:#697282;}
 QLabel#tiny {font-size:12px;color:#858c98;}
 QLabel#help {font-size:14px;color:#737b8b;}
 QLabel#accent {color:#c4480f;font-size:12px;font-weight:600;}

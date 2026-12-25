@@ -18,4 +18,4 @@ Orange Encoder 自有源码采用 GNU GPL 第 3 版（`GPL-3.0-only`）。主程
 - [sources.tsv](sources.tsv) 列出组件、版本、直接源码下载地址及 SHA-256。预编译依赖另列 MSYS2 UCRT64 包文件名和包校验值。可在 [MSYS2 UCRT64 软件包目录](https://repo.msys2.org/mingw/ucrt64/) 查找相应文件。
 - FFmpeg 使用原始 `ffmpeg-9.1.tar.xz`，没有本地源码补丁。构建启用 `--enable-gpl --enable-version3`，未启用 `--enable-nonfree`。不包含 ffplay，关闭网络和自动探测，仅编译所需的输出编码器与封装格式。DLL 和可执行文件来自同一次构建。参阅 [FFmpeg 许可说明](https://ffmpeg.org/legal.html)。
 - Qt 及其他 UCRT64 库采用 MSYS2 发行包。`.src.tar.zst` 包含相应的构建配方和上游源文件或版本库快照。可在 UCRT64 中解包后查看各自的 `PKGBUILD`、补丁与配置，使用 `makepkg-mingw` 重建。Qt 库与插件以独立动态库提供，可使用 ABI 兼容的自编译版本替换。参阅 [Qt 开源许可说明](https://www.qt.io/development/open-source-lgpl-obligations)。
-- 本地交付另有 `Orange-Encoder-0.2.0-sources.zip`，包含本项目源码及上述源码归档。运行软件无需下载或解压源码包。若另行分发编译包，请随附匹配的源码及构建材料，并核对相关许可及专利要求。
+- 本地交付另有 `Orange-Encoder-0.3.0-sources.zip`，包含本项目源码及上述源码归档。运行软件无需下载或解压源码包。若另行分发编译包，请随附匹配的源码及构建材料，并核对相关许可及专利要求。

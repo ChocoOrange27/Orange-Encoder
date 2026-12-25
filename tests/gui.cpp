@@ -48,9 +48,16 @@ int main(int argc,char **argv) {
     auto activate=[](QComboBox *c,int row){c->setCurrentIndex(row);emit c->activated(row);};
     auto *runner=window.findChild<oe::SettingsPanel*>();
     REQUIRE(runner);
+    auto *estimate=runner->findChild<QFrame*>("estimate");
+    auto *amount=runner->findChild<QLabel*>("estimateAfter");
+    auto *change=runner->findChild<QLabel*>("estimateChange");
+    auto *share=runner->findChild<QLabel*>("estimateRatio");
+    auto *scope=runner->findChild<QLabel*>("estimateTitle");
+    REQUIRE(estimate&&amount&&change&&share&&scope);
     REQUIRE(wait([&]{return window.isVisible();}));
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
+    REQUIRE(!estimate->isVisible());
     REQUIRE(!app.windowIcon().isNull());
     QMimeData mime;
     QList<QUrl> urls;
@@ -70,23 +77,32 @@ int main(int argc,char **argv) {
     REQUIRE(window.findChildren<QWidget*>("version").size()==3);
     auto *slider=runner->findChild<QSlider*>();
     REQUIRE(slider&&slider->isVisible()&&slider->value()==2&&slider->maximum()==4);
+    REQUIRE(estimate->isVisible()&&scope->text().contains("3 个输出"));
+    REQUIRE(!amount->text().isEmpty()&&share->text().contains("%"));
+    const auto balancedAmount=amount->text();
     REQUIRE(!combo("画质"));
     auto click=[&](const QString &name){
         auto *item=button(name);
         if(!item)return false;
         item->click();idle();return true;
     };
+    REQUIRE(click("版本 1 高级设置"));
+    for(int i=0;i<5;++i){
+        slider->setValue(i);
+        qInfo()<<"first source step"<<i<<amount->text()<<share->text();
+        if(i==1)cap("single");
+    }
+    activate(combo("版本 1 的预设"),0);idle();
+    REQUIRE(click("返回整批"));
+    REQUIRE(amount->text()==balancedAmount);
     REQUIRE(click("目标大小"));
+    REQUIRE(!estimate->isVisible());
     REQUIRE(!slider->isVisible()&&runner->findChild<QDoubleSpinBox*>()->isVisible());
     cap("size");
     REQUIRE(click("指定码率"));
     REQUIRE(!slider->isVisible());
     REQUIRE(click("按画质"));
-    REQUIRE(slider->isVisible());
-    REQUIRE(click("专业参数"));
-    QSpinBox *factor=nullptr;
-    for(auto *s:runner->findChildren<QSpinBox*>())if(s->maximum()==51)factor=s;
-    REQUIRE(factor&&factor->isVisible()&&factor->value()==22);
+    REQUIRE(slider->isVisible()&&estimate->isVisible());
     auto drag=[&](QEvent::Type type,int x){
         const QPointF point(x,27);
         QMouseEvent event(type,point,slider->mapToGlobal(point),
@@ -94,9 +110,26 @@ int main(int argc,char **argv) {
             type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(slider,&event);
     };
-    drag(QEvent::MouseButtonPress,10);idle();REQUIRE(factor->value()==34);
-    drag(QEvent::MouseMove,slider->width()-8);idle();REQUIRE(factor->value()==14);
+    drag(QEvent::MouseButtonPress,10);
+    REQUIRE(slider->isSliderDown()&&amount->text()!=balancedAmount&&change->text().contains("节省"));
+    const auto lowest=amount->text();
+    drag(QEvent::MouseMove,slider->width()/4);
+    REQUIRE(amount->text()!=lowest&&amount->text()!=balancedAmount);
+    int updated=0;
+    for(auto *row:window.findChildren<QWidget*>("version"))
+        if(row->isVisible())for(auto *label:row->findChildren<QLabel*>())
+            if(label->text().startsWith("约 ") && label->text().contains("%"))++updated;
+    REQUIRE(updated==3);
+    cap("drag");
+    drag(QEvent::MouseMove,slider->width()-8);
+    REQUIRE(amount->text()!=balancedAmount&&change->text().contains("增大"));
     drag(QEvent::MouseButtonRelease,slider->width()-8);
+    REQUIRE(!slider->isSliderDown());
+    REQUIRE(click("专业参数"));
+    QSpinBox *factor=nullptr;
+    for(auto *s:runner->findChildren<QSpinBox*>())if(s->maximum()==51)factor=s;
+    REQUIRE(factor&&factor->isVisible()&&factor->value()==14);
+    slider->setValue(0);REQUIRE(factor->value()==34);
     factor->setValue(19);idle();REQUIRE(factor->value()==19&&slider->value()==3);
     slider->setValue(2);idle();REQUIRE(factor->value()==22);
     REQUIRE(click("专业参数"));
@@ -109,9 +142,14 @@ int main(int argc,char **argv) {
     REQUIRE(click("节省空间"));
     REQUIRE(wait([&]{return compare->objectName()=="comparisonReady";},60000));
     REQUIRE(compare->value()==41);
+    auto *previewEstimate=dialog->findChild<QLabel*>("previewEstimate");
+    REQUIRE(previewEstimate&&previewEstimate->text().contains("本片预计"));
+    qInfo()<<"sample estimate"<<previewEstimate->text();
     dialog->grab().save(scratch.filePath("compare.png"));
     REQUIRE(click("使用此画质"));
     REQUIRE(slider->value()==1&&factor->value()==28);
+    REQUIRE(scope->text().contains("部分试算"));
+    cap("calibrated");
     slider->setValue(2);idle();
     REQUIRE(click("画质对比"));
     REQUIRE(click("取消"));
@@ -124,12 +162,14 @@ int main(int argc,char **argv) {
     REQUIRE(combo("音频码率")->isEnabled());
     REQUIRE(click("音频与字幕"));
     REQUIRE(click("版本"));
+    REQUIRE(!estimate->isVisible());
     REQUIRE(window.findChildren<QWidget*>("version").size()==4);
     REQUIRE(!slider->isVisible()&&combo("剪辑规格"));
     REQUIRE(click("视频设置"));
     REQUIRE(combo("视频编码")&&combo("视频编码")->currentData()=="prores");
     REQUIRE(click("版本 1 高级设置"));
     REQUIRE(slider->isVisible());
+    REQUIRE(scope->text().startsWith("预计大小")&&scope->text().contains("已试算"));
     slider->setValue(3);idle();REQUIRE(factor->value()==18);
     REQUIRE(combo("最大高度"));
     combo("最大高度")->setCurrentIndex(combo("最大高度")->findData(720));idle();
@@ -145,6 +185,7 @@ int main(int argc,char **argv) {
     window.resize(1120,738);
     REQUIRE(click("返回整批"));
     REQUIRE(combo("整批预设")&&slider->value()==2);
+    REQUIRE(scope->text().contains("2 个输出"));
     activate(combo("整批预设"),2);idle();
     REQUIRE(factor->value()==25);
     REQUIRE(combo("版本 1 的预设")->currentIndex()==1);
@@ -180,6 +221,7 @@ int main(int argc,char **argv) {
     REQUIRE(scratch.entryList({"* (2).mov"},QDir::Files).size()==1);
     REQUIRE(scratch.entryList({".orange-*"},QDir::Dirs|QDir::Hidden).isEmpty());
     REQUIRE(button("清空"));button("清空")->click();idle();
+    REQUIRE(!estimate->isVisible());
     REQUIRE(button("选择视频"));qInfo()<<"UI PASS";
     return 0;
 }

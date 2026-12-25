@@ -14,6 +14,7 @@ struct Version {
 };
 struct Clip {
     Media media;
+    VideoSamples samples;
     QPixmap poster;
     QList<Version> versions;
 };
@@ -34,6 +35,7 @@ private:
     void probeEnded(bool success);
     void rebuild();
     void updateSummary();
+    void updateEstimates();
     void applyBatch(const Options &o);
     Clip *previewClip();
     void selectPanel(int id);

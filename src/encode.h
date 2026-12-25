@@ -19,6 +19,9 @@ struct Options {
 struct Preset { QString label, format, codec; };
 const QList<Preset> &presets();
 Options fromPreset(int i);
+int balancedQuality(const QString &codec);
+QString effectiveAudioCodec(const Options &o);
+double audioBitRate(const Track &track, const Options &o, const QString &codec);
 QString formatName(QString format);
 QString codecName(const QString &codec);
 QStringList codecsFor(const QString &format);

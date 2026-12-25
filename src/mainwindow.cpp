@@ -66,9 +66,28 @@ void setLabel(QLabel *l,const QString &s,const QString &role){
         l->setObjectName(role);l->style()->unpolish(l);l->style()->polish(l);
     }
 }
-QPixmap posterImage(const QByteArray &data,double duration){
-    QPixmap p;
-    if(!p.loadFromData(data,"PNG"))return {};
+QPixmap posterImage(const QByteArray &data,Media &media){
+    QImage pair=QImage::fromData(data,"PNG").convertToFormat(QImage::Format_RGB32);
+    const int w=pair.width()/2,h=pair.height();
+    if(!w||!h)return {};
+    int changed=0,visible=0;
+    double delta=0;
+    // The second tile is black if the input ended before another frame was
+    // available. Ignore blank or very dark samples instead of inferring motion.
+    for(int y=0;y<h;++y){
+        const QRgb *line=reinterpret_cast<const QRgb*>(pair.constScanLine(y));
+        for(int x=0;x<w;++x){
+            const auto a=line[x],b=line[x+w];
+            int d=qMax(qAbs(qRed(a)-qRed(b)),qMax(qAbs(qGreen(a)-qGreen(b)),qAbs(qBlue(a)-qBlue(b))));
+            changed+=d>12;
+            visible+=qGray(a)>16&&qGray(b)>16;
+            delta+=d;
+        }
+    }
+    if(visible>w*h/8&&delta/(w*h)<3.)
+        media.changedFraction=double(changed)/(w*h);
+    const auto p=QPixmap::fromImage(pair.copy(0,0,w,h));
+    const double duration=media.duration;
     auto scaled=p.scaled(188,116,Qt::KeepAspectRatioByExpanding,Qt::SmoothTransformation);
     QPixmap result(188,116);result.fill(Qt::transparent);
     QPainter painter(&result);
@@ -161,13 +180,26 @@ void MainWindow::setup(){
     center->addWidget(panel);
     panel->edit(batch,nullptr,{});
     connect(panel,&SettingsPanel::dismissed,this,[this]{selectPanel(0);});
+    connect(panel,&SettingsPanel::adjustingChanged,this,[this]{
+        if(!panel->adjustingQuality()){
+            for(const auto &c:std::as_const(clips))
+                for(const auto &v:c.versions)if(selected?v.id==selected:v.linked)renderStatus(v);
+        }
+        updateEstimates();
+    });
     connect(panel,&SettingsPanel::changed,this,[this](const Options &o){
         if(!selected)applyBatch(o);else setOptions(selected,o,false);
     });
     connect(panel,&SettingsPanel::compareRequested,this,[this]{
         if(auto *clip=previewClip()){
             auto *v=version(selected);
-            compareFrames(this,clip->media,v?v->options:batch,[this](int q){panel->useQuality(q);});
+            const auto id=clip->versions.first().id;
+            compareFrames(this,clip->media,v?v->options:batch,clip->samples,
+                [this,id](int q,const VideoSamples &samples){
+                    if(auto *clip=owner(id))clip->samples=samples;
+                    panel->useQuality(q);
+                    updateEstimates();
+                });
         }
     });
     fileTools=new QWidget;
@@ -298,7 +330,7 @@ void MainWindow::probeEnded(bool success){
             QStringList args{"-v","error","-nostdin","-protocol_whitelist","file,pipe"};
             if(m.duration>2)args<<"-ss"<<QString::number(qMin(8.,m.duration*.15));
             args<<"-i"<<probing<<"-map"<<"0:"+QString::number(m.videoIndex)
-                <<"-frames:v"<<"1"<<"-vf"<<"scale=336:204:force_original_aspect_ratio=decrease"
+                <<"-frames:v"<<"1"<<"-vf"<<"framestep=5,scale=336:204:force_original_aspect_ratio=decrease,tile=2x1"
                 <<"-c:v"<<"png"<<"-f"<<"image2pipe"<<"pipe:1";
             probeTimeout.start(10000);
             probe.start(tool("ffmpeg"),args);
@@ -307,7 +339,7 @@ void MainWindow::probeEnded(bool success){
         badFiles<<fileLabel(probing);
     }else{
         Clip c;
-        c.media=*importing;c.poster=posterImage(data,c.media.duration);
+        c.media=*importing;c.poster=posterImage(data,c.media);
         Version v;v.id=++serial;v.options=batch;
         c.versions<<v;clips<<c;
         importing.reset();
@@ -390,6 +422,33 @@ QString MainWindow::outputDir(const Clip &c) const{
 void MainWindow::reveal(const QString &path){
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
+void MainWindow::updateEstimates(){
+    if(encoding)return;
+    SizeEstimate totalSize;
+    // A batch change only applies to linked outputs. A shared source occupies
+    // disk once, even when two of its outputs are linked to the same slider.
+    for(const auto &clip:std::as_const(clips)){
+        bool counted=false;
+        for(const auto &v:clip.versions){
+            if(selected?v.id!=selected:!v.linked)continue;
+            const auto part=estimateSize(clip.media,v.options,clip.samples);
+            totalSize.include(part,!counted);
+            counted=true;
+            if(panel->adjustingQuality()&&part.valid()&&v.state==State::Pending){
+                if(auto *label=messages.value(v.id)){
+                    const auto detail="约 "+estimateLabel(part.expected)+"  ·  "+part.change();
+                    setLabel(label,detail,part.percentage()>100?"accent":"ok");
+                }
+            }
+            if(auto *entry=formats.value(v.id)){
+                QString info=planLabel(v.options)+"  ·  "+description(v.options);
+                if(part.valid())info+="\n预计 "+estimateLabel(part.expected)+"  ·  "+part.relativeSize()+"  ·  "+part.change();
+                entry->setToolTip(info);
+            }
+        }
+    }
+    panel->showEstimate(totalSize,!clips.isEmpty());
+}
 void MainWindow::updateSummary(){
     int count=0,pending=0,done=0;
     for(const auto &c:clips)for(const auto &v:c.versions){
@@ -404,6 +463,7 @@ void MainWindow::updateSummary(){
     clear->setEnabled(idle);choose->setEnabled(!encoding);
     auto *source=previewClip();
     panel->setPreviewSource(source?fileLabel(source->media.path):QString());
+    updateEstimates();
     folderReset->setVisible(!lastFolder.isEmpty());folderReset->setEnabled(!encoding);folder->setEnabled(!encoding);
     const QString dest=(lastFolder.isEmpty()?QString("原文件所在文件夹"):QDir::toNativeSeparators(lastFolder));
     destination->setText(dest);destination->setToolTip(dest);

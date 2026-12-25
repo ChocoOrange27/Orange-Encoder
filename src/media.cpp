@@ -58,7 +58,7 @@ int Media::defaultAudio() const {
 }
 QStringList probeArguments(const QString &path) {
     return {"-v","error","-protocol_whitelist","file,pipe","-of","json","-show_entries",
-        "format=duration,size:stream=index,codec_type,codec_name,width,height,duration,avg_frame_rate,r_frame_rate,pix_fmt,color_space,color_transfer,bits_per_raw_sample,channels:stream_tags=language,title:stream_disposition=default,attached_pic:stream_side_data=rotation",
+        "format=duration,size:stream=index,codec_type,codec_name,width,height,duration,bit_rate,sample_rate,avg_frame_rate,r_frame_rate,pix_fmt,color_space,color_transfer,bits_per_raw_sample,channels:stream_tags=language,title,BPS,NUMBER_OF_BYTES:stream_disposition=default,attached_pic:stream_side_data=rotation",
         "-i",path};
 }
 static double ratio(const QString &s) {
@@ -79,11 +79,16 @@ std::optional<Media> parseMedia(const QByteArray &json, const QString &path, QSt
         const auto type = s["codec_type"].toString();
         const auto codec = s["codec_name"].toString();
         const int index = s["index"].toInt(-1);
+        double bitRate = s["bit_rate"].toVariant().toDouble();
+        if (bitRate<=0) bitRate = s["tags"]["BPS"].toVariant().toDouble();
+        if (bitRate<=0 && m.duration>0) bitRate = s["tags"]["NUMBER_OF_BYTES"].toVariant().toDouble()*8/m.duration;
+        if (!std::isfinite(bitRate) || bitRate<0 || bitRate>1e13) bitRate=0;
         const bool preferred = s["disposition"]["default"].toInt() == 1;
         if (type == "video" && !s["disposition"]["attached_pic"].toInt()
                 && s["width"].toInt() > 0 && s["height"].toInt() > 0
                 && (m.videoIndex < 0 || (preferred && !pickedDefault))) {
             m.videoIndex = index;
+            m.videoBitRate = bitRate;
             pickedDefault = preferred;
             m.width = s["width"].toInt();
             m.height = s["height"].toInt();
@@ -104,7 +109,7 @@ std::optional<Media> parseMedia(const QByteArray &json, const QString &path, QSt
             if (m.duration <= 0) m.duration = s["duration"].toVariant().toDouble();
         } else if (type == "audio" || type == "subtitle") {
             Track t{index,codec,s["tags"]["language"].toString(),s["tags"]["title"].toString(),
-                    preferred,s["channels"].toInt()};
+                    preferred,s["channels"].toInt(),bitRate,s["sample_rate"].toVariant().toInt()};
             (type == "audio" ? m.audio : m.subtitles).append(t);
         }
     }

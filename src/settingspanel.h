@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "quality.h"
+#include "estimate.h"
 #include "ui.h"
 
 namespace oe {
@@ -10,11 +11,14 @@ public:
     explicit SettingsPanel(QWidget *parent=nullptr);
     void edit(const Options &o, const Media *media, const QString &title);
     void setPreviewSource(const QString &file);
+    void showEstimate(const SizeEstimate &estimate,bool hasFiles);
+    bool adjustingQuality() const {return quality->isSliderDown();}
     void useQuality(int number) { factor->setValue(number); }
 signals:
     void changed(const oe::Options &options);
     void dismissed();
     void compareRequested();
+    void adjustingChanged();
 private:
     void refresh();
     void commit();
@@ -23,6 +27,8 @@ private:
     std::optional<Media> source;
     bool loading = false;
     QLabel *subject, *hint, *heading, *qualityTitle, *qualityHelp;
+    QFrame *estimateBox;
+    QLabel *estimateTitle,*estimateBefore,*estimateAfter,*estimateChange,*estimateRatio,*estimateRange;
     QWidget *advanced, *tracks, *qualityArea, *modes;
     QPushButton *back, *preview;
     QualitySlider *quality;

@@ -6,7 +6,7 @@
 
 namespace oe {
 int qualityAt(const QString &codec, int step) {
-    const int balanced=codec=="hevc"?25:(codec=="vp9"||codec=="av1")?30:22;
+    const int balanced=balancedQuality(codec);
     constexpr int offset[]={12,6,0,-4,-8};
     return balanced+offset[qBound(0,step,4)];
 }

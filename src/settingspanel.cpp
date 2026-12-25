@@ -141,6 +141,27 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     qualityHelp=text({},"muted");
     qualityHelp->setWordWrap(true);
     area->addWidget(qualityHelp);
+    area->addSpacing(6);
+    estimateBox=new QFrame;
+    estimateBox->setObjectName("estimate");
+    auto *card=new QVBoxLayout(estimateBox);
+    card->setContentsMargins(12,9,12,10);card->setSpacing(3);
+    auto *top=new QHBoxLayout;
+    estimateTitle=text({},"estimateTitle");
+    estimateChange=text({},"estimateChange");
+    top->addWidget(estimateTitle);top->addStretch();top->addWidget(estimateChange);
+    card->addLayout(top);
+    auto *amount=new QHBoxLayout;
+    amount->setSpacing(8);
+    estimateBefore=text({},"muted");estimateAfter=text({},"estimateAfter");
+    amount->addWidget(estimateBefore);amount->addWidget(estimateAfter);
+    amount->addStretch();
+    card->addLayout(amount);
+    auto *bottom=new QHBoxLayout;
+    estimateRatio=text({},"estimateRatio");estimateRange=text({},"muted");
+    bottom->addWidget(estimateRatio);bottom->addStretch();bottom->addWidget(estimateRange);
+    card->addLayout(bottom);
+    area->addWidget(estimateBox);estimateBox->hide();
     content->addWidget(qualityArea);
     factor=new NumberField<QSpinBox>;factor->setRange(1,51);factor->setKeyboardTracking(false);
     factor->setToolTip("质量系数越低，画面通常越清晰。不同编码器的数值不可直接比较。");
@@ -151,6 +172,8 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     connect(quality,&QSlider::sliderReleased,this,[this]{
         factor->setValue(qualityAt(value.codec,quality->value()));
     });
+    connect(quality,&QSlider::sliderPressed,this,&SettingsPanel::adjustingChanged);
+    connect(quality,&QSlider::sliderReleased,this,&SettingsPanel::adjustingChanged);
     profile->addItems({"ProRes 422 Proxy","ProRes 422 LT","ProRes 422","ProRes 422 HQ","ProRes 4444","ProRes 4444 XQ"});
     for(int h:{0,2160,1440,1080,720,540,480,360}) height->addItem(h?QString("%1p").arg(h):"原始尺寸",h);
     for(double f:{0.,23.976,24.,25.,29.97,30.,50.,59.94,60.,120.}) fps->addItem(f?QString::number(f)+" fps":"跟随原片",f);
@@ -219,6 +242,37 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
 void SettingsPanel::setPreviewSource(const QString &file){
     preview->setVisible(!file.isEmpty());
     preview->setToolTip("试编码并对比同一帧 · "+file);
+}
+void SettingsPanel::showEstimate(const SizeEstimate &e,bool hasFiles){
+    const bool show=hasFiles && value.mode==Mode::Quality && value.codec!="prores" && value.codec!="copy";
+    estimateBox->setVisible(show);
+    if(!show)return;
+    const bool valid=e.valid();
+    for(auto *label:{estimateBefore,estimateAfter,estimateChange,estimateRatio,estimateRange})
+        label->setVisible(valid);
+    if(!valid){
+        estimateTitle->setText(!e.outputs?"没有跟随整批的输出":"缺少媒体信息或设置不兼容，暂无法估算");
+        estimateBox->setToolTip({});
+        return;
+    }
+    const QString scope=e.outputs>1?QString("预计合计 · %1 个输出").arg(e.outputs):"预计大小";
+    estimateTitle->setText(scope+(e.sampled?(e.sampled==e.outputs?" · 已试算":" · 部分试算"):""));
+    estimateBefore->setText(estimateLabel(e.original)+"   →");
+    estimateAfter->setText("约 "+estimateLabel(e.expected));
+    estimateChange->setText(e.change());
+    const QString color=e.percentage()>100.5?"#a44612":e.percentage()<99.5?"#087653":"#656f80";
+    if(estimateChange->property("tone").toString()!=color){
+        estimateChange->setProperty("tone",color);
+        estimateChange->setStyleSheet("color:"+color);
+    }
+    estimateRatio->setText(e.relativeSize());
+    estimateRange->setText("参考 "+estimateLabel(e.low)+" – "+estimateLabel(e.high));
+    const QString detail=QString("原片大小 / 预计大小 ≈ %1 : 1\n").arg(e.original/e.expected,0,'g',3)
+        +(source?"仅计算当前版本。":"仅合计跟随整批的输出，同一原片只计一次。")
+        +"\n根据源片、编码设置和音轨估算。右下角为参考范围，实际结果可能超出。"
+        +(e.sampled?"\n已参考当前视频设置下的试编码。":"\n可在画质对比中试编码并应用，更新估算。");
+    estimateBox->setToolTip(detail);
+    estimateBox->setAccessibleName(scope+"，"+estimateAfter->text()+"，"+e.relativeSize()+"，"+e.change());
 }
 void SettingsPanel::edit(const Options &o,const Media *media,const QString &title) {
     value=o;

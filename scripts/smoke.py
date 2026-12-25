@@ -81,7 +81,7 @@ def main():
 
     def check(index, codec, ext, mode, device="cpu"):
         prior = set(out.iterdir())
-        run(cli, source, out, str(index), device, mode)
+        result = run(cli, source, out, str(index), device, mode)
         [file] = set(out.iterdir()) - prior
         tracks, duration = streams(file)
         video = tracks[0]
@@ -100,6 +100,13 @@ def main():
             verify(len(tracks) == 1, file)
         if mode == "4444":
             verify(video["pix_fmt"].startswith("yuv444"), file)
+        if mode.startswith("quality="):
+            estimated, low, high = map(int, result.split())
+            # Sanity check for this one deterministic, moving test pattern.
+            actual = file.stat().st_size
+            verify(0 < low < estimated < high and low < actual < high, file)
+            print(f"{mode} estimated={estimated} actual={actual} delta={estimated / actual - 1:+.1%}", flush=True)
+            return estimated, actual
         print(f"{device:6} {mode:8} {codec:6} {ext:4} {video['pix_fmt']:14} {file.stat().st_size:9} B", flush=True)
 
     run(cli)
@@ -115,6 +122,9 @@ def main():
     check(0, "h264", "mkv", "mkv")
     check(0, "h264", "mp4", "copy")
     check(5, "prores", "mov", "4444")
+    sizes = [check(0, "h264", "mp4", f"quality={q}") for q in [34, 28, 22, 18, 14]]
+    for lower, higher in zip(sizes, sizes[1:]):
+        verify(lower[0] < higher[0] and lower[1] < higher[1], "Unexpected quality step order")
     if args.hardware:
         for device in ("nvenc", "qsv"):
             check(0, *presets[0], "size", device)

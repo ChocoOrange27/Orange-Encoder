@@ -11,12 +11,16 @@ struct Track {
     QString codec, lang, title;
     bool preferred = false;
     int channels = 0;
+    double bitRate = 0;
+    int sampleRate = 0;
     QString label() const;
 };
 struct Media {
     QString path, codec, pixelFormat, matrix, transfer;
     qint64 bytes = 0;
-    double duration = 0, fps = 0;
+    double duration = 0, fps = 0, videoBitRate = 0;
+    // Fraction of pixels changing appreciably across the two import thumbnails.
+    double changedFraction = -1;
     int width = 0, height = 0, videoIndex = -1, depth = 8;
     QList<Track> audio, subtitles;
     int defaultAudio() const;
