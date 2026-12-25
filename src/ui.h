@@ -8,6 +8,7 @@ QPushButton *button(const QString &label, const QString &style = "plain",
                     const QString &glyph = {}, QWidget *parent = nullptr);
 QLabel *text(const QString &s, const QString &role = {});
 QFrame *rule();
+QPixmap welcomeArt();
 QComboBox *combo();
 void clearLayout(QLayout *layout);
 void showAbout(QWidget *parent);

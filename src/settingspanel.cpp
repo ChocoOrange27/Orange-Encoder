@@ -3,6 +3,31 @@
 
 namespace oe {
 namespace {
+// Consistent controls on both Qt's Windows and offscreen platforms. Avoid
+// changing a value just because the pointer is over it while scrolling.
+template<class T>
+class NumberField final : public T {
+public:
+    NumberField() {
+        this->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        this->lineEdit()->setTextMargins(0,0,56,0);
+        minus=button("−","step",{},this);
+        plus=button("+","step",{},this);
+        minus->setAccessibleName("减小");plus->setAccessibleName("增加");
+        minus->setAutoRepeat(true);plus->setAutoRepeat(true);
+        this->connect(minus,&QPushButton::clicked,this,[this]{this->stepDown();});
+        this->connect(plus,&QPushButton::clicked,this,[this]{this->stepUp();});
+    }
+private:
+    void resizeEvent(QResizeEvent *event) override {
+        T::resizeEvent(event);
+        const auto y=(this->height()-24)/2;
+        minus->setGeometry(this->width()-57,y,24,24);
+        plus->setGeometry(this->width()-29,y,24,24);
+    }
+    void wheelEvent(QWheelEvent *event) override {event->ignore();}
+    QPushButton *minus,*plus;
+};
 void pick(QComboBox *c,const QVariant &v){
     int index=c->findData(v);
     if(c->currentIndex()!=index) c->setCurrentIndex(qMax(0,index));
@@ -39,51 +64,100 @@ QWidget *pairFields(const QString &a,QWidget *first,const QString &b,QWidget *se
 QMap<QString,QString> devices{{"auto","自动 · 优先硬件"},{"cpu","软件编码 · CPU"},
     {"nvenc","NVIDIA NVENC"},{"qsv","Intel Quick Sync"},{"amf","AMD AMF"},{"videotoolbox","Apple VideoToolbox"}};
 }
+
 SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     setObjectName("panel");
-    setFixedWidth(324);
+    setFixedWidth(352);
     auto *v=new QVBoxLayout(this);
-    v->setContentsMargins(0,0,0,0);
-    v->setSpacing(0);
+    v->setContentsMargins(0,0,0,0);v->setSpacing(0);
     auto *head=new QHBoxLayout;
-    head->setContentsMargins(18,14,14,2);
-    head->addWidget(text("高级设置","heading"));
-    auto *close=button("收起","ghost","close");
+    head->setContentsMargins(23,18,17,12);
+    heading=text("输出设置","heading");
+    head->addWidget(heading);
     head->addStretch();
-    head->addWidget(close);
-    connect(close,&QPushButton::clicked,this,&SettingsPanel::dismissed);
+    subject=text({},"muted");
+    subject->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Preferred);
+    head->addWidget(subject);
+    back=button("返回整批","small","back");
+    head->addWidget(back);
+    connect(back,&QPushButton::clicked,this,&SettingsPanel::dismissed);
     v->addLayout(head);
-    subject=text({},"accent");
-    subject->setContentsMargins(18,0,14,13);
-    v->addWidget(subject);
-    v->addWidget(rule());
-    auto *scroll=new QScrollArea;
+    scroll=new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *body=new QWidget;
     body->setObjectName("panelBody");
     content=new QVBoxLayout(body);
-    content->setContentsMargins(17,15,16,22);
+    content->setContentsMargins(23,4,21,16);
     content->setSpacing(13);
     scroll->setWidget(body);
     v->addWidget(scroll);
-    format=combo();codec=combo();mode=combo();quality=combo();device=combo();profile=combo();
+    preset=combo();preset->setObjectName("preset");
+    for(const auto &p:presets())preset->addItem(p.label);
+    content->addWidget(preset);
+    connect(preset,&QComboBox::activated,this,[this](int i){
+        if(i<0||i>=presets().size())return;
+        Options next=fromPreset(i);
+        next.targetMB=value.targetMB;next.mode=value.mode;next.bitrate=value.bitrate;
+        next.audioTracks=value.audioTracks;next.subtitles=value.subtitles;
+        next.quality=qualityAt(next.codec,qualityStep(value));
+        value=next;refresh();emit changed(value);
+    });
+    format=combo();codec=combo();device=combo();profile=combo();
     height=combo();fps=combo();audio=combo();channels=combo();sample=combo();audioRate=combo();
     depth=combo();chroma=combo();speed=combo();matrix=combo();
     for(const auto &s:QStringList{"mp4","mov","mkv","webm"}) format->addItem(formatName(s),s);
-    mode->addItems({"按画质压缩","按目标体积压缩","指定视频码率"});
-    quality->addItem("高画质  ·  18",18);quality->addItem("均衡  ·  22",22);
-    quality->addItem("节省空间  ·  28",28);
-    for(int q=1;q<=51;++q)
-        if(quality->findData(q)<0) quality->addItem(QString("质量系数  %1").arg(q),q);
-    quality->setToolTip("质量系数越低，画面通常越清晰。不同编码器的数值不可直接比较。");
+
+    modes=new QFrame;
+    modes->setObjectName("segments");
+    auto *segments=new QHBoxLayout(modes);
+    segments->setContentsMargins(3,3,3,3);segments->setSpacing(1);
+    mode=new QButtonGroup(this);
+    for(const auto &s:QStringList{"按画质","目标大小","指定码率"}){
+        auto *item=button(s,"segment");
+        item->setCheckable(true);
+        mode->addButton(item,mode->buttons().size());
+        segments->addWidget(item,1);
+    }
+    content->addWidget(modes);
+    connect(mode,&QButtonGroup::idClicked,this,[this](int id){
+        if(!loading&&int(value.mode)!=id)commit();
+    });
+
+    qualityArea=new QWidget;
+    auto *area=new QVBoxLayout(qualityArea);
+    area->setSpacing(2);area->setContentsMargins(0,2,0,3);
+    auto *row=new QHBoxLayout;
+    row->setSpacing(8);
+    row->addWidget(text("画质","name"));
+    qualityTitle=text({},"badge");row->addWidget(qualityTitle,0,Qt::AlignVCenter);
+    row->addStretch();
+    preview=button("画质对比","link","compare");
+    row->addWidget(preview);
+    connect(preview,&QPushButton::clicked,this,&SettingsPanel::compareRequested);
+    area->addLayout(row);
+    quality=new QualitySlider;
+    area->addWidget(quality);
+    qualityHelp=text({},"muted");
+    qualityHelp->setWordWrap(true);
+    area->addWidget(qualityHelp);
+    content->addWidget(qualityArea);
+    factor=new NumberField<QSpinBox>;factor->setRange(1,51);factor->setKeyboardTracking(false);
+    factor->setToolTip("质量系数越低，画面通常越清晰。不同编码器的数值不可直接比较。");
+    connect(quality,&QSlider::valueChanged,this,[this](int step){
+        if(!loading)factor->setValue(qualityAt(value.codec,step));
+    });
+    // A click on the nearest stop can also restore a custom numeric value to that stop.
+    connect(quality,&QSlider::sliderReleased,this,[this]{
+        factor->setValue(qualityAt(value.codec,quality->value()));
+    });
     profile->addItems({"ProRes 422 Proxy","ProRes 422 LT","ProRes 422","ProRes 422 HQ","ProRes 4444","ProRes 4444 XQ"});
     for(int h:{0,2160,1440,1080,720,540,480,360}) height->addItem(h?QString("%1p").arg(h):"原始尺寸",h);
     for(double f:{0.,23.976,24.,25.,29.97,30.,50.,59.94,60.,120.}) fps->addItem(f?QString::number(f)+" fps":"跟随原片",f);
-    target=new QDoubleSpinBox;
+    target=new NumberField<QDoubleSpinBox>;
     target->setRange(.1,100000.);target->setDecimals(1);target->setSuffix(" MB");target->setKeyboardTracking(false);
-    rate=new QSpinBox; rate->setRange(48,1000000);rate->setSuffix(" kb/s");rate->setKeyboardTracking(false);
-    gop=new QSpinBox;gop->setRange(0,10000);gop->setSpecialValueText("自动");gop->setSuffix(" 帧");gop->setKeyboardTracking(false);
+    rate=new NumberField<QSpinBox>; rate->setRange(48,1000000);rate->setSuffix(" kb/s");rate->setKeyboardTracking(false);
+    gop=new NumberField<QSpinBox>;gop->setRange(0,10000);gop->setSpecialValueText("自动");gop->setSuffix(" 帧");gop->setKeyboardTracking(false);
     for(int k:{48,64,80,96,128,160,192,256,320,384,512})audioRate->addItem(QString::number(k)+" kb/s",k);
     for(int k:{0,44100,48000,96000})sample->addItem(k?QString::number(k/1000.)+" kHz":"自动",k);
     for(int k:{0,1,2,6})channels->addItem(k?QString::number(k)+" 声道":"跟随原片",k);
@@ -91,55 +165,72 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     matrix->addItem("跟随原片",QString());
     matrix->addItem("BT.709","bt709");matrix->addItem("BT.601 · NTSC","smpte170m");matrix->addItem("BT.2020 NCL","bt2020nc");
     matrix->setToolTip("转换 YUV 色彩矩阵。不会改变色域和传递函数，也不会执行 HDR 色调映射。");
-    content->addWidget(pairFields("输出格式",format,"视频编码",codec));
-    content->addWidget(field("导出方式",mode));
-    content->addWidget(field("画质",quality));
-    content->addWidget(field("预计大小（每个文件）",target));
+
+    content->addWidget(field("目标大小 · 每个文件",target));
     content->addWidget(field("视频码率",rate));
     content->addWidget(field("剪辑规格",profile));
-    content->addWidget(pairFields("最大高度",height,"帧率",fps));
-    content->addWidget(field("编码设备",device));
     hint=text({},"muted");hint->setWordWrap(true);
     content->addWidget(hint);
-    content->addWidget(rule());
-    content->addWidget(text("音频与字幕","name"));
-    content->addWidget(pairFields("音频编码",audio,"音频码率",audioRate));
-    content->addWidget(pairFields("声道",channels,"采样率",sample));
+    auto section=[&](const QString &title,const QString &glyph,QWidget *part){
+        content->addWidget(rule());
+        auto *toggle=button(title,"section",glyph);
+        toggle->setCheckable(true);
+        content->addWidget(toggle);
+        content->addWidget(part);part->hide();
+        connect(toggle,&QPushButton::toggled,this,[this,part,toggle](bool on){
+            part->setVisible(on);
+            if(on)QTimer::singleShot(0,this,[this,part,toggle]{
+                if(part->isVisible()){
+                    auto *bar=scroll->verticalScrollBar();
+                    int top=toggle->mapTo(scroll->widget(),QPoint()).y();
+                    int bottom=part->mapTo(scroll->widget(),QPoint()).y()+part->height();
+                    bar->setValue(qMin(top,qMax(bar->value(),bottom-scroll->viewport()->height()+12)));
+                }
+            });
+        });
+        auto *layout=new QVBoxLayout(part);
+        layout->setContentsMargins(0,0,0,4);layout->setSpacing(12);
+        return layout;
+    };
+    auto *video=section("视频设置","video",new QWidget);
+    video->addWidget(pairFields("输出格式",format,"视频编码",codec));
+    video->addWidget(pairFields("最大高度",height,"帧率",fps));
+    video->addWidget(field("编码设备",device));
+    auto *sound=section("音频与字幕","audio",new QWidget);
+    sound->addWidget(pairFields("音频编码",audio,"音频码率",audioRate));
+    sound->addWidget(pairFields("声道",channels,"采样率",sample));
     tracks=new QWidget;
     auto *trackLayout=new QVBoxLayout(tracks);
     trackLayout->setContentsMargins(0,0,0,0);
-    trackLayout->setSpacing(7);
-    content->addWidget(tracks);
-    content->addWidget(rule());
-    auto *toggle=button("专业参数    ＋","plain","sliders");
-    toggle->setCheckable(true);
-    content->addWidget(toggle);
+    trackLayout->setSpacing(8);
+    sound->addWidget(tracks);
     advanced=new QWidget;
-    auto *adv=new QVBoxLayout(advanced);
-    adv->setContentsMargins(0,0,0,0);adv->setSpacing(12);
+    auto *adv=section("专业参数","sliders",advanced);
+    adv->addWidget(field("质量系数 · 数值越小越清晰",factor));
     adv->addWidget(pairFields("位深",depth,"像素格式",chroma));
     adv->addWidget(field("色彩空间 · YUV 矩阵",matrix));
     adv->addWidget(pairFields("关键帧间隔",gop,"编码预设",speed));
-    content->addWidget(advanced);
-    advanced->hide();
     content->addStretch();
-    connect(toggle,&QPushButton::toggled,this,[=](bool on){
-        toggle->setText(on?"专业参数    −":"专业参数    ＋");
-        advanced->setVisible(on);
-        if(on) QTimer::singleShot(1,scroll,[=]{scroll->ensureWidgetVisible(advanced,0,10);});
-    });
-    for(auto *c:{format,codec,mode,quality,profile,height,fps,device,audio,audioRate,channels,sample,depth,chroma,matrix,speed})
+    for(auto *c:{format,codec,profile,height,fps,device,audio,audioRate,channels,sample,depth,chroma,matrix,speed})
         connect(c,&QComboBox::currentIndexChanged,this,[this]{if(!loading)commit();});
     connect(target,&QDoubleSpinBox::valueChanged,this,[this]{if(!loading)commit();});
-    for(auto *s:{rate,gop})connect(s,&QSpinBox::valueChanged,this,[this]{if(!loading)commit();});
+    for(auto *s:{rate,gop,factor})connect(s,&QSpinBox::valueChanged,this,[this]{if(!loading)commit();});
+}
+void SettingsPanel::setPreviewSource(const QString &file){
+    preview->setVisible(!file.isEmpty());
+    preview->setToolTip("试编码并对比同一帧 · "+file);
 }
 void SettingsPanel::edit(const Options &o,const Media *media,const QString &title) {
     value=o;
     if(media) source=*media;else source.reset();
+    heading->setText(media?"单独设置":"输出设置");
     subject->setToolTip(title);
-    subject->setText(subject->fontMetrics().elidedText(title,Qt::ElideMiddle,width()-38));
+    subject->setText(media?subject->fontMetrics().elidedText(title,Qt::ElideMiddle,118):"应用到整批");
+    back->setVisible(bool(media));
+    preset->setAccessibleName(media?"当前版本预设":"整批预设");
     trackList();
     refresh();
+    scroll->verticalScrollBar()->setValue(0);
 }
 void SettingsPanel::trackList(){
     auto *layout=qobject_cast<QVBoxLayout*>(tracks->layout());
@@ -187,8 +278,17 @@ void SettingsPanel::refresh(){
     fill(audio,audioOptions,!source && o.audioTracks.isEmpty() ? "mute" : o.audioCodec,
         {{"mute","移除音频"},{"auto","自动"},{"aac","AAC"},{"libopus","Opus"},{"copy","直接复制"},
         {"pcm_s16le","PCM 16 位"},{"pcm_s24le","PCM 24 位"}});
-    mode->setCurrentIndex(int(o.mode));
-    pick(quality,o.quality);target->setValue(o.targetMB);rate->setValue(o.bitrate);
+    if(preset->count()>presets().size())preset->removeItem(presets().size());
+    int n=0;
+    while(n<presets().size()&&(presets()[n].format!=o.format||presets()[n].codec!=o.codec))++n;
+    if(n==presets().size()) preset->addItem("自定义  ·  "+planLabel(o));
+    preset->setCurrentIndex(n);
+    mode->button(int(o.mode))->setChecked(true);
+    quality->setValue(qualityStep(o));factor->setValue(o.quality);
+    qualityTitle->setText(qualityName(o));
+    qualityHelp->setText(qualityHint(o));
+    quality->setAccessibleDescription(qualityName(o)+"。"+qualityHint(o));
+    target->setValue(o.targetMB);rate->setValue(o.bitrate);
     pick(height,o.height);pick(fps,o.fps);profile->setCurrentIndex(o.prores.toInt());
     pick(audioRate,o.audioKbps);pick(sample,o.sampleRate);pick(channels,o.channels);
     pick(matrix,o.matrix);gop->setValue(o.gop);speed->setCurrentIndex(o.speed);
@@ -197,7 +297,8 @@ void SettingsPanel::refresh(){
     if(pro) ds={"10"};
     if(o.codec=="h264" && o.device!="auto" && o.device!="cpu")ds={"0","8"};
     fill(depth,ds,QString::number(pro?10:o.depth),{{"0","自动"},{"8","8 位"},{"10","10 位"}});
-    showField(mode,normal);showField(quality,normal&&o.mode==Mode::Quality);
+    modes->setVisible(normal);qualityArea->setVisible(normal&&o.mode==Mode::Quality);
+    showField(factor,normal&&o.mode==Mode::Quality);
     showField(rate,normal&&o.mode==Mode::Bitrate);showField(target,normal&&o.mode==Mode::Size);
     showField(profile,pro);
     for(QWidget *w:QList<QWidget*>{height,fps,matrix}) w->setEnabled(!copy);
@@ -234,7 +335,7 @@ void SettingsPanel::commit(){
     next.audioCodec=audio->currentData().toString();
     if(!source) next.audioTracks=next.audioCodec=="mute"?QList<int>{}:QList<int>{-1};
     if(!audioFor(next).contains(next.audioCodec))next.audioCodec="auto";
-    next.mode=Mode(mode->currentIndex());next.quality=quality->currentData().toInt();
+    next.mode=Mode(mode->checkedId());next.quality=factor->value();
     next.bitrate=rate->value();next.targetMB=target->value();
     next.height=height->currentData().toInt();next.fps=fps->currentData().toDouble();
     next.audioKbps=audioRate->currentData().toInt();next.sampleRate=sample->currentData().toInt();
@@ -245,6 +346,7 @@ void SettingsPanel::commit(){
     next.depth=depth->currentData().toInt();
     next.gop=gop->value();next.speed=speed->currentIndex();next.matrix=matrix->currentData().toString();
     if(next.codec!=value.codec) {
+        next.quality=qualityAt(next.codec,qualityStep(value));
         next.chroma="420";next.depth=0;next.device="auto";
         if(next.codec=="prores")next.prores="2";
     }

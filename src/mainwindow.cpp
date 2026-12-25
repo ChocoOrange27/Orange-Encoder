@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mainwindow.h"
+#include "preview.h"
 
 namespace oe {
 namespace {
@@ -8,11 +9,11 @@ QStringList extensions(){
             "vob","f4v","m2v","rm","rmvb","ogv","divx","asf","m4s","hevc","h264","h265","av1","y4m","dv"};
 }
 QString modeLabel(const Options &o){
-    if(o.codec=="prores")return QStringList{"422 Proxy","422 LT","422","422 HQ","4444","4444 XQ"}.value(o.prores.toInt());
+    if(o.codec=="prores")return "ProRes "+QStringList{"422 Proxy","422 LT","422","422 HQ","4444","4444 XQ"}.value(o.prores.toInt());
     if(o.codec=="copy")return "不重编码";
     if(o.mode==Mode::Bitrate)return QString::number(o.bitrate)+" kb/s";
     if(o.mode==Mode::Size)return "约 "+QString::number(o.targetMB)+" MB";
-    return "画质 "+QString::number(o.quality);
+    return qualityName(o);
 }
 QString description(const Options &o){
     QStringList parts{modeLabel(o)};
@@ -38,6 +39,8 @@ QWidget *widget(const QString &name){
 }
 class Elide final : public QLabel {
 public:
+    bool wholeParts=false;
+    QString compact;
     explicit Elide(const QString &s=QString(), const QString &role=QString()) {
         setObjectName(role);setTextFormat(Qt::PlainText);
         setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
@@ -46,8 +49,15 @@ public:
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
         painter.setPen(palette().color(QPalette::WindowText));
+        QString label=text();
+        const auto width=contentsRect().width();
+        if(wholeParts&&fontMetrics().horizontalAdvance(label)>width){
+            if(!compact.isEmpty())label=compact;
+            while(label.contains("  ·  ")&&fontMetrics().horizontalAdvance(label)>width)
+                label=label.left(label.lastIndexOf("  ·  ")).trimmed();
+        }
         painter.drawText(contentsRect(),Qt::AlignVCenter|Qt::AlignLeft,
-            fontMetrics().elidedText(text(),Qt::ElideMiddle,contentsRect().width()));
+            fontMetrics().elidedText(label,wholeParts?Qt::ElideRight:Qt::ElideMiddle,width));
     }
 };
 void setLabel(QLabel *l,const QString &s,const QString &role){
@@ -56,21 +66,29 @@ void setLabel(QLabel *l,const QString &s,const QString &role){
         l->setObjectName(role);l->style()->unpolish(l);l->style()->polish(l);
     }
 }
-QPixmap posterImage(const QByteArray &data){
+QPixmap posterImage(const QByteArray &data,double duration){
     QPixmap p;
     if(!p.loadFromData(data,"PNG"))return {};
-    auto scaled=p.scaled(168,102,Qt::KeepAspectRatioByExpanding,Qt::SmoothTransformation);
-    QPixmap result(168,102);result.fill(Qt::transparent);
+    auto scaled=p.scaled(188,116,Qt::KeepAspectRatioByExpanding,Qt::SmoothTransformation);
+    QPixmap result(188,116);result.fill(Qt::transparent);
     QPainter painter(&result);
     painter.setRenderHint(QPainter::Antialiasing);
-    QPainterPath shape;shape.addRoundedRect(0,0,168,102,12,12);painter.setClipPath(shape);
-    painter.drawPixmap((168-scaled.width())/2,(102-scaled.height())/2,scaled);
+    QPainterPath shape;shape.addRoundedRect(0,0,188,116,12,12);painter.setClipPath(shape);
+    painter.drawPixmap((188-scaled.width())/2,(116-scaled.height())/2,scaled);
+    if(duration>0){
+        const auto time=clockLabel(duration);
+        auto font=painter.font();font.setPixelSize(20);font.setWeight(QFont::DemiBold);painter.setFont(font);
+        const int w=painter.fontMetrics().horizontalAdvance(time)+14;
+        const QRect badge(180-w,79,w,29);
+        painter.setPen(Qt::NoPen);painter.setBrush(QColor(15,22,33,162));painter.drawRoundedRect(badge,6,6);
+        painter.setPen(Qt::white);painter.drawText(badge,Qt::AlignCenter,time);
+    }
     painter.end();result.setDevicePixelRatio(2);return result;
 }
 }
 MainWindow::MainWindow(){
     setWindowTitle("Orange Encoder");
-    setMinimumSize(860,530);
+    setMinimumSize(910,570);
     const QSize space=QGuiApplication::primaryScreen()->availableGeometry().size();
     resize(qMin(1140,space.width()-56),qMin(742,space.height()-72));
     setAcceptDrops(true);
@@ -123,13 +141,11 @@ void MainWindow::setup(){
     root->setSpacing(0);root->setContentsMargins(0,0,0,0);
     auto *header=widget("header");
     auto *bar=new QHBoxLayout(header);
-    bar->setContentsMargins(23,15,20,15);bar->setSpacing(10);
-    auto *logo=text("");logo->setPixmap(qApp->windowIcon().pixmap(32));
+    bar->setContentsMargins(25,14,21,14);bar->setSpacing(10);
+    auto *logo=text("");logo->setPixmap(qApp->windowIcon().pixmap(30));
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
-    bar->addWidget(text("v" OE_VERSION,"release"));
     bar->addStretch();
     auto *about=button("关于","ghost","info");
-    about->setFocusPolicy(Qt::TabFocus);
     bar->addWidget(about);
     connect(about,&QPushButton::clicked,this,[this]{showAbout(this);});
     root->addWidget(header);
@@ -137,71 +153,51 @@ void MainWindow::setup(){
     auto *center=new QHBoxLayout;center->setSpacing(0);
     root->addLayout(center,1);
     auto *left=new QVBoxLayout;
-    left->setContentsMargins(21,17,21,15);left->setSpacing(12);
+    left->setContentsMargins(24,19,24,21);left->setSpacing(14);
     center->addLayout(left,1);
+    divider=widget("rule");divider->setFixedWidth(1);
+    center->addWidget(divider);
     panel=new SettingsPanel;
-    center->addWidget(panel);panel->hide();
-    connect(panel,&SettingsPanel::dismissed,this,[this]{selectPanel(-1);});
+    center->addWidget(panel);
+    panel->edit(batch,nullptr,{});
+    connect(panel,&SettingsPanel::dismissed,this,[this]{selectPanel(0);});
     connect(panel,&SettingsPanel::changed,this,[this](const Options &o){
-        if(!selected)applyBatch(o);else if(selected>0)setOptions(selected,o,false);
+        if(!selected)applyBatch(o);else setOptions(selected,o,false);
+    });
+    connect(panel,&SettingsPanel::compareRequested,this,[this]{
+        if(auto *clip=previewClip()){
+            auto *v=version(selected);
+            compareFrames(this,clip->media,v?v->options:batch,[this](int q){panel->useQuality(q);});
+        }
     });
     fileTools=new QWidget;
     auto *line=new QHBoxLayout(fileTools);
-    line->setContentsMargins(0,0,0,0);line->setSpacing(8);
-    numFiles=text({},"heading");line->addWidget(numFiles);
+    line->setContentsMargins(0,0,0,0);line->setSpacing(9);
+    line->addWidget(text("视频队列","heading"));
+    numFiles=text({},"count");line->addWidget(numFiles,0,Qt::AlignVCenter);
     line->addStretch();
     clear=button("清空","ghost","trash");line->addWidget(clear);
     choose=button("添加视频","plain","plus");line->addWidget(choose);
     connect(clear,&QPushButton::clicked,this,&MainWindow::reset);
     connect(choose,&QPushButton::clicked,this,&MainWindow::chooseFiles);
     left->addWidget(fileTools);
-    controls=widget("card");
-    auto *ctl=new QHBoxLayout(controls);
-    ctl->setContentsMargins(13,11,12,11);ctl->setSpacing(7);
-    ctl->addWidget(text("整批预设","muted"));
-    batchPreset=combo();batchPreset->setAccessibleName("整批预设");
-    for(const auto &p:presets())batchPreset->addItem(p.label);
-    ctl->addWidget(batchPreset,5);
-    batchMode=combo();batchMode->setAccessibleName("整批压缩方式");
-    batchMode->addItems({"按画质","按体积","指定码率"});batchMode->setMinimumWidth(98);
-    ctl->addWidget(batchMode,2);
-    batchSize=new QDoubleSpinBox;
-    batchSize->setKeyboardTracking(false);
-    batchSize->setAccessibleName("每个视频的目标大小或码率");
-    batchSize->setMinimumWidth(110);batchSize->setMaximumWidth(138);ctl->addWidget(batchSize);
-    batchSettings=button("高级","ghost","sliders");
-    batchSettings->setCheckable(true);batchSettings->setToolTip("整批高级设置");ctl->addWidget(batchSettings);
-    connect(batchPreset,&QComboBox::activated,this,[this](int i){
-        if(i>=presets().size())return;
-        auto o=fromPreset(i);
-        o.targetMB=batch.targetMB;o.mode=batch.mode;o.bitrate=batch.bitrate;
-        applyBatch(o);
-        if(selected==0)panel->edit(batch,nullptr,"整批设置 · 跟随预设的版本");
-    });
-    connect(batchMode,&QComboBox::activated,this,[this](int i){batch.mode=Mode(i);setBatchMode();});
-    connect(batchSize,&QDoubleSpinBox::valueChanged,this,[this](double v){
-        if(batch.mode==Mode::Size)batch.targetMB=v;else batch.bitrate=qRound(v);
-        setBatchMode();
-    });
-    connect(batchSettings,&QPushButton::clicked,this,[this]{selectPanel(selected==0?-1:0);});
-    left->addWidget(controls);
     notice=new Elide({},"muted");notice->hide();left->addWidget(notice);
     stage=new QStackedWidget;left->addWidget(stage,1);
     auto *empty=widget("drop");
     auto *drop=new QVBoxLayout(empty);
-    drop->setAlignment(Qt::AlignCenter);drop->setSpacing(12);
-    auto *art=widget("sample");
-    art->setFixedSize(80,72);auto *fig=new QVBoxLayout(art);fig->setAlignment(Qt::AlignCenter);
-    auto *film=text("");film->setPixmap(symbol("film",QColor("#e45a13")).pixmap(36));fig->addWidget(film);
-    drop->addWidget(art,0,Qt::AlignCenter);drop->addSpacing(5);
+    drop->setAlignment(Qt::AlignCenter);drop->setSpacing(9);
+    auto *film=text("");film->setPixmap(welcomeArt());
+    drop->addWidget(film,0,Qt::AlignCenter);
     drop->addWidget(text("拖入视频，开始转码","hero"),0,Qt::AlignCenter);
-    drop->addWidget(text("一次添加多个视频，按画质或目标大小导出","help"),0,Qt::AlignCenter);
-    drop->addSpacing(8);
-    auto *open=button("选择视频","primary","plus");open->setMinimumWidth(144);
-    drop->addWidget(open,0,Qt::AlignCenter);
-    auto *dir=button("添加文件夹","link");
-    drop->addWidget(dir,0,Qt::AlignCenter);
-    drop->addWidget(text("MP4    MOV    MKV    WebM    AVI    及更多格式","muted"),0,Qt::AlignCenter);
+    drop->addWidget(text("支持批量添加视频或文件夹","help"),0,Qt::AlignCenter);
+    drop->addSpacing(14);
+    auto *buttons=new QHBoxLayout;buttons->setSpacing(10);
+    auto *open=button("选择视频","primary","plus");
+    auto *dir=button("添加文件夹","secondary","folder");
+    buttons->addWidget(open);buttons->addWidget(dir);
+    drop->addLayout(buttons);
+    drop->addSpacing(11);
+    drop->addWidget(text("MP4    MOV    MKV    WebM    AVI   等格式","tiny"),0,Qt::AlignCenter);
     connect(open,&QPushButton::clicked,this,&MainWindow::chooseFiles);
     connect(dir,&QPushButton::clicked,this,[this]{
         auto path=QFileDialog::getExistingDirectory(this,"添加文件夹");
@@ -210,29 +206,25 @@ void MainWindow::setup(){
     stage->addWidget(empty);
     scroll=new QScrollArea;scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);scroll->setWidgetResizable(true);
     rows=new QWidget;list=new QVBoxLayout(rows);
-    list->setSpacing(9);list->setContentsMargins(0,0,4,0);
+    list->setSpacing(0);list->setContentsMargins(0,0,0,0);
     scroll->setWidget(rows);stage->addWidget(scroll);
     progress=new QProgressBar;progress->setTextVisible(false);progress->setFixedHeight(4);root->addWidget(progress);progress->hide();
     root->addWidget(rule());
     auto *footer=widget("footer");
     auto *f=new QHBoxLayout(footer);
-    f->setContentsMargins(22,14,22,14);f->setSpacing(13);
-    auto *location=new QVBoxLayout;location->setSpacing(2);
-    summary=text({},"name");location->addWidget(summary);
-    auto *dest=new QHBoxLayout;dest->setSpacing(4);
-    destination=new Elide({},"muted");dest->addWidget(destination,1);
-    folderReset=button("恢复默认","small");dest->addWidget(folderReset);
-    connect(folderReset,&QPushButton::clicked,this,[this]{lastFolder.clear();updateSummary();});
-    location->addLayout(dest);
-    f->addLayout(location,1);
+    f->setContentsMargins(24,14,22,14);f->setSpacing(12);
     folder=button("输出位置","plain","folder");f->addWidget(folder);
+    destination=new Elide({},"muted");f->addWidget(destination,1);
+    folderReset=button("恢复默认","small");f->addWidget(folderReset);
+    connect(folderReset,&QPushButton::clicked,this,[this]{lastFolder.clear();updateSummary();});
     connect(folder,&QPushButton::clicked,this,&MainWindow::chooseFolder);
-    go=button("开始转码","primary","play");go->setMinimumWidth(138);f->addWidget(go);
+    summary=text({},"muted");f->addWidget(summary);f->addSpacing(4);
+    go=button("开始转码","primary","play");go->setMinimumWidth(155);f->addWidget(go);
     connect(go,&QPushButton::clicked,this,[this]{if(encoding)cancelQueue();else enqueue();});
     root->addWidget(footer);
     open->setFocus(Qt::OtherFocusReason);
     auto *shortcut=new QShortcut(QKeySequence::Open,this);connect(shortcut,&QShortcut::activated,this,&MainWindow::chooseFiles);
-    auto *esc=new QShortcut(QKeySequence(Qt::Key_Escape),this);connect(esc,&QShortcut::activated,this,[this]{if(!encoding)selectPanel(-1);});
+    auto *esc=new QShortcut(QKeySequence(Qt::Key_Escape),this);connect(esc,&QShortcut::activated,this,[this]{if(!encoding)selectPanel(0);});
 }
 
 void MainWindow::notify(const QString &s,bool warning){
@@ -315,7 +307,7 @@ void MainWindow::probeEnded(bool success){
         badFiles<<fileLabel(probing);
     }else{
         Clip c;
-        c.media=*importing;c.poster=posterImage(data);
+        c.media=*importing;c.poster=posterImage(data,c.media.duration);
         Version v;v.id=++serial;v.options=batch;
         c.versions<<v;clips<<c;
         importing.reset();
@@ -333,13 +325,13 @@ Version *MainWindow::version(int id){
 }
 void MainWindow::reset(){
     if(encoding||!probing.isEmpty())return;
-    clips.clear();selected=-1;panel->hide();notify({});rebuild();
+    clips.clear();selected=0;panel->edit(batch,nullptr,{});notify({});rebuild();
 }
 void MainWindow::removeClip(int i){
     if(encoding || i<0 || i>=clips.size())return;
-    if(owner(selected)==&clips[i]){selected=-1;panel->hide();}
+    if(owner(selected)==&clips[i]){selected=0;panel->edit(batch,nullptr,{});}
     clips.removeAt(i);
-    if(clips.isEmpty()){selected=-1;panel->hide();}
+    if(clips.isEmpty()){selected=0;panel->edit(batch,nullptr,{});}
     notify({});rebuild();
 }
 void MainWindow::addVersion(int i){
@@ -352,55 +344,41 @@ void MainWindow::addVersion(int i){
 void MainWindow::setOptions(int id,const Options &o,bool link){
     if(encoding)return;
     if(auto *v=version(id)){
+        const bool reuse=v->linked==link&&v->options.format==o.format&&v->options.codec==o.codec;
         *v=Version();v->id=id;v->linked=link;v->options=o;
         if(selected==id&&sender()!=panel)
             panel->edit(o,&owner(id)->media,fileLabel(owner(id)->media.path)+" · "+planLabel(o));
-        rebuild();
+        if(reuse){renderStatus(*v);updateSummary();}
+        else rebuild();
     }
 }
-void MainWindow::updatePreset(){
-    QSignalBlocker a(batchPreset),b(batchMode),c(batchSize);
-    int n=matchingPreset(batch);
-    if(batchPreset->count()>presets().size())batchPreset->removeItem(presets().size());
-    if(n<0){batchPreset->addItem("自定义  ·  "+planLabel(batch));n=batchPreset->count()-1;}
-    batchPreset->setCurrentIndex(n);
-    bool normal=batch.codec!="copy"&&batch.codec!="prores";
-    batchMode->setCurrentIndex(int(batch.mode));batchMode->setVisible(normal);
-    batchSize->setVisible(normal&&batch.mode!=Mode::Quality);
-    if(batch.mode==Mode::Size){
-        batchSize->setDecimals(1);batchSize->setRange(.1,100000.);
-        batchSize->setSuffix(" MB");batchSize->setValue(batch.targetMB);
-        batchSize->setToolTip("每个视频的预计体积，实际大小可能略有浮动");
-    }else if(batch.mode==Mode::Bitrate){
-        batchSize->setDecimals(0);batchSize->setRange(48,1000000);
-        batchSize->setSuffix(" kb/s");batchSize->setValue(batch.bitrate);
-        batchSize->setToolTip("视频码率");
-    }
-    batchSettings->setChecked(selected==0);
+Clip *MainWindow::previewClip(){
+    if(encoding||!probing.isEmpty())return nullptr;
+    if(selected>0)return owner(selected);
+    for (auto &c:clips)
+        for(const auto &v:c.versions)if(v.linked)return &c;
+    return nullptr;
 }
 void MainWindow::applyBatch(const Options &o){
+    const bool reuse=batch.format==o.format&&batch.codec==o.codec;
     batch=o;
     for(auto &c:clips)for(auto &v:c.versions)if(v.linked){
         const int id=v.id;
         v=Version();v.id=id;v.options=batch;
-        if(selected==id) panel->edit(v.options,&c.media,fileLabel(c.media.path)+" · "+planLabel(v.options));
+        if(reuse)renderStatus(v);
     }
-    rebuild();
-}
-void MainWindow::setBatchMode(){
-    applyBatch(batch);
-    if(selected==0)panel->edit(batch,nullptr,"整批设置 · 跟随预设的版本");
+    if(reuse)updateSummary();
+    else rebuild();
 }
 void MainWindow::selectPanel(int id){
     if(encoding)return;
     selected=id;
-    if(id==0)panel->edit(batch,nullptr,"整批设置 · 跟随预设的版本");
-    else if(auto *v=version(id)){
+    if(auto *v=version(id)){
         Clip *c=owner(id);
         const int index=int(v-&c->versions[0])+1;
-        panel->edit(v->options,&c->media,fileLabel(c->media.path)+QString("  ·  版本 %1").arg(index));
-    }else selected=-1;
-    panel->setVisible(selected>=0);rebuild();
+        panel->edit(v->options,&c->media,fileLabel(c->media.path)+QString(" · 版本 %1").arg(index));
+    }else {selected=0;panel->edit(batch,nullptr,{});}
+    rebuild();
 }
 void MainWindow::chooseFolder(){
     const QString dir=QFileDialog::getExistingDirectory(this,"选择输出目录",lastFolder);
@@ -420,12 +398,14 @@ void MainWindow::updateSummary(){
         if(v.state==State::Pending||v.state==State::Canceled)++pending;
     }
     stage->setCurrentIndex(clips.isEmpty()?0:1);
-    fileTools->setVisible(!clips.isEmpty());controls->setVisible(!clips.isEmpty());
-    numFiles->setText(QString("视频队列   %1").arg(clips.size()));
+    fileTools->setVisible(!clips.isEmpty());
+    numFiles->setText(QString::number(clips.size()));
     const bool idle=!encoding&&probing.isEmpty();
-    clear->setEnabled(idle);choose->setEnabled(!encoding);controls->setEnabled(!encoding);
+    clear->setEnabled(idle);choose->setEnabled(!encoding);
+    auto *source=previewClip();
+    panel->setPreviewSource(source?fileLabel(source->media.path):QString());
     folderReset->setVisible(!lastFolder.isEmpty());folderReset->setEnabled(!encoding);folder->setEnabled(!encoding);
-    const QString dest="输出到   "+(lastFolder.isEmpty()?QString("原文件所在文件夹  ·  同名自动编号"):QDir::toNativeSeparators(lastFolder));
+    const QString dest=(lastFolder.isEmpty()?QString("原文件所在文件夹"):QDir::toNativeSeparators(lastFolder));
     destination->setText(dest);destination->setToolTip(dest);
     go->setEnabled(encoding?!stopping:idle&&count>0);
     progress->setVisible(encoding);
@@ -435,7 +415,7 @@ void MainWindow::updateSummary(){
     }
     go->setIcon(symbol("play",Qt::white));
     go->setText(count&&done==count?"再次转码":count&&!pending?"重试失败项":"开始转码");
-    if(clips.isEmpty())summary->setText(probing.isEmpty()?"等待添加视频":"正在读取视频…");
+    if(clips.isEmpty())summary->setText(probing.isEmpty()?"":"正在读取视频…");
     else summary->setText(QString("%1 段视频   ·   %2 个输出").arg(clips.size()).arg(count)
         +(done?QString("   ·   已完成 %1 个").arg(done):"   ·   依次处理"));
 }
@@ -443,35 +423,59 @@ void MainWindow::updateSummary(){
 QWidget *MainWindow::versionLine(int i,int j){
     const auto &v=clips[i].versions[j];
     const int id=v.id;
-    auto *wrap=new QWidget;wrap->setObjectName("version");
+    auto *wrap=widget("version");
+    wrap->setProperty("selected",id==selected);
     auto *line=new QHBoxLayout(wrap);
-    line->setContentsMargins(0,0,0,0);line->setSpacing(5);
+    line->setContentsMargins(13,9,10,9);line->setSpacing(8);
+    const auto &c=clips[i];
+    const auto &m=c.media;
+    if(!j){
+        auto *image=text("","poster");image->setFixedSize(94,58);image->setAlignment(Qt::AlignCenter);
+        image->setPixmap(c.poster.isNull()?symbol("film").pixmap(26):c.poster);line->addWidget(image);
+        line->addSpacing(3);
+        auto *details=new QVBoxLayout;details->setSpacing(4);
+        auto *name=new Elide(fileLabel(m.path),"name");name->setToolTip(QDir::toNativeSeparators(m.path));
+        details->addWidget(name);
+        const auto meta=QString("%1 × %2   ·   %3   ·   %4").arg(m.width).arg(m.height).arg(codecName(m.codec),sizeLabel(m.bytes));
+        auto *caption=new Elide(meta,"muted");
+        caption->wholeParts=true;
+        caption->compact=QString("%1×%2  ·  %3").arg(m.width).arg(m.height).arg(sizeLabel(m.bytes));
+        caption->setToolTip(meta+QString("\n%1 fps   ·   %2   ·   %3 条音轨   ·   %4 条字幕")
+            .arg(m.fps,0,'f',2).arg(m.pixelFormat).arg(m.audio.size()).arg(m.subtitles.size()));
+        details->addWidget(caption);
+        line->addLayout(details,1);
+    }else{
+        line->addSpacing(19);
+        auto *branch=text("");branch->setPixmap(symbol("branch",QColor("#8c96a4")).pixmap(18));
+        line->addWidget(branch);
+        line->addWidget(new Elide(QString("版本 %1").arg(j+1),"muted"),1);
+    }
+    auto *info=new QVBoxLayout;info->setSpacing(1);
     if(!encoding){
         auto *options=combo();
+        formats.insert(id,options);
+        options->setObjectName("inline");
         options->setAccessibleName(QString("版本 %1 的预设").arg(j+1));
-        options->addItem("跟随整批  ·  "+planLabel(batch));
+        options->addItem("跟随整批");
+        options->setItemData(0,planLabel(batch),Qt::UserRole+1);
         for(const auto &p:presets())options->addItem(formatName(p.format)+"  /  "+codecName(p.codec));
         int idx=matchingPreset(v.options)+1;
         if(!idx){options->addItem(planLabel(v.options));idx=options->count()-1;}
         options->setCurrentIndex(v.linked?0:idx);
-        options->setMinimumWidth(128);
-        options->setToolTip(planLabel(v.options)+"  ·  "+description(v.options));
+        options->setFixedWidth(145);
         connect(options,&QComboBox::activated,this,[this,id](int row){
             if(row>presets().size())return;
             setOptions(id,row?fromPreset(row-1):batch,!row);
         });
-        line->addWidget(options,5);
-        auto *edit=button(selected==id?"收起":"高级设置","small",selected==id?"":"sliders");
-        edit->setCheckable(true);edit->setChecked(id==selected);
-        edit->setAccessibleName(QString("版本 %1 高级设置").arg(j+1));
-        edit->setMinimumWidth(80);
-        connect(edit,&QPushButton::clicked,this,[this,id]{selectPanel(id==selected?-1:id);});
-        line->addWidget(edit);
+        info->addWidget(options);
     } else {
-        auto *type=text(planLabel(v.options),"name");line->addWidget(type);
+        info->addWidget(text(planLabel(v.options),"name"));
     }
     auto *msg=new Elide({},"muted");
-    messages.insert(id,msg);line->addWidget(msg,encoding?5:4);
+    msg->wholeParts=true;
+    msg->setContentsMargins(5,0,0,0);
+    messages.insert(id,msg);info->addWidget(msg);
+    line->addLayout(info,encoding?1:0);
     auto *action=button("","link");
     actions.insert(id,action);
     connect(action,&QPushButton::clicked,this,[this,id]{
@@ -484,18 +488,25 @@ QWidget *MainWindow::versionLine(int i,int j){
             v->state=State::Canceled;v->status="已取消";++finished;++failed;showStatus(id);
         }
     });
-    line->addWidget(action);showStatus(id);
+    line->addWidget(action);renderStatus(v);
     if(!encoding){
+        auto *edit=button("","tool","sliders");
+        edit->setCheckable(true);edit->setChecked(id==selected);
+        edit->setAccessibleName(QString("版本 %1 高级设置").arg(j+1));
+        edit->setToolTip(id==selected?"返回整批设置":"单独设置这个版本");
+        connect(edit,&QPushButton::clicked,this,[this,id]{selectPanel(id==selected?0:id);});
+        line->addWidget(edit);
         if(j==0){
-            auto *extra=button("版本","link","plus");
-            extra->setToolTip("再添加一个独立输出");
+            auto *extra=button("版本","small","plus");extra->setToolTip("为这段视频再添加一个输出版本");
             connect(extra,&QPushButton::clicked,this,[this,i]{addVersion(i);});line->addWidget(extra);
+            auto *remove=button("","tool","close");remove->setToolTip("移出队列");remove->setAccessibleName("移除 "+fileLabel(m.path));
+            connect(remove,&QPushButton::clicked,this,[this,i]{removeClip(i);});line->addWidget(remove);
         }else{
-            auto *remove=button("移除","small");
+            auto *remove=button("移除","small","close");remove->setMinimumWidth(92);
             remove->setToolTip("从队列中移除当前版本，保留已导出的文件");
             connect(remove,&QPushButton::clicked,this,[this,i,id]{
                 clips[i].versions.removeIf([id](const Version &v){return v.id==id;});
-                if(selected==id){selected=-1;panel->hide();}
+                if(selected==id){selected=0;panel->edit(batch,nullptr,{});}
                 rebuild();
             });
             line->addWidget(remove);
@@ -504,10 +515,15 @@ QWidget *MainWindow::versionLine(int i,int j){
     return wrap;
 }
 void MainWindow::showStatus(int id){
-    auto *v=version(id);
+    if(auto *v=version(id))renderStatus(*v);
+}
+void MainWindow::renderStatus(const Version &item){
+    const auto *v=&item;
+    const int id=v->id;
     auto *message=messages.value(id);
     auto *action=actions.value(id);
-    if(!v||!message||!action)return;
+    if(!message||!action)return;
+    if(auto *options=formats.value(id))options->setToolTip(planLabel(v->options)+"  ·  "+description(v->options));
     QString info=v->status,role="muted",label;
     switch(v->state) {
     case State::Running: label="取消";role="accent";break;
@@ -516,48 +532,41 @@ void MainWindow::showStatus(int id){
     case State::Failed: role="err";label="详情";break;
     case State::Pending:
         if(encoding&&queue.contains(id)){info="等待中";label="取消";}
-        else info=description(v->options);
+        else info=(v->linked?QString("跟随整批  ·  "):QString())+description(v->options);
         break;
     }
     setLabel(message,info,role);
     if(v->state==State::Done)message->setToolTip(info+"\n"+QDir::toNativeSeparators(v->path)+"\n"+v->details);
     action->setText(label);action->setVisible(!label.isEmpty());
-    if(!v->path.isEmpty())action->setToolTip(QDir::toNativeSeparators(v->path));
+    action->setToolTip(QDir::toNativeSeparators(v->path));
 }
 QWidget *MainWindow::clipCard(int i){
-    const auto &c=clips[i];
-    const auto &m=c.media;
     auto *card=widget("card");
-    auto *main=new QVBoxLayout(card);
-    main->setContentsMargins(14,12,10,12);main->setSpacing(8);
-    auto *sourceRow=new QHBoxLayout;sourceRow->setSpacing(11);
-    auto *image=text("","poster");image->setFixedSize(84,51);image->setAlignment(Qt::AlignCenter);
-    image->setPixmap(c.poster.isNull()?symbol("film").pixmap(26):c.poster);sourceRow->addWidget(image);
-    auto *details=new QVBoxLayout;details->setSpacing(3);
-    auto *name=new Elide(fileLabel(m.path),"name");name->setToolTip(QDir::toNativeSeparators(m.path));
-    details->addWidget(name);
-    const QString meta=QString("%1 × %2   ·   %3   ·   %4   ·   %5")
-        .arg(m.width).arg(m.height).arg(codecName(m.codec),clockLabel(m.duration),sizeLabel(m.bytes));
-    auto *caption=new Elide(meta,"muted");
-    caption->setToolTip(meta+QString("\n%1 fps   ·   %2   ·   %3 条音轨   ·   %4 条字幕")
-        .arg(m.fps,0,'f',2).arg(m.pixelFormat).arg(m.audio.size()).arg(m.subtitles.size()));
-    details->addWidget(caption);sourceRow->addLayout(details,1);
-    if(c.versions.size()>1)sourceRow->addWidget(text(QString("%1 个版本").arg(c.versions.size()),"badge"),0,Qt::AlignVCenter);
-    if(!encoding){
-        auto *remove=button({},"ghost","close");remove->setToolTip("移出队列");remove->setAccessibleName("移除 "+fileLabel(m.path));
-        connect(remove,&QPushButton::clicked,this,[this,i]{removeClip(i);});sourceRow->addWidget(remove);
+    auto *layout=new QVBoxLayout(card);
+    layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
+    for(int j=0;j<clips[i].versions.size();++j){
+        if(j>0)layout->addWidget(rule());
+        layout->addWidget(versionLine(i,j));
     }
-    main->addLayout(sourceRow);
-    for(int j=0;j<c.versions.size();++j)main->addWidget(versionLine(i,j));
     return card;
 }
 void MainWindow::rebuild(){
     const int oldScroll=scroll->verticalScrollBar()->value();
-    messages.clear();actions.clear();
+    messages.clear();actions.clear();formats.clear();
     clearLayout(list);
-    for(int i=0;i<clips.size();++i)list->addWidget(clipCard(i));
+    if(!clips.isEmpty()){
+        auto *group=widget("stack");
+        auto *items=new QVBoxLayout(group);
+        items->setContentsMargins(1,1,1,1);items->setSpacing(0);
+        for(int i=0;i<clips.size();++i){
+            if(i>0)items->addWidget(rule());
+            items->addWidget(clipCard(i));
+        }
+        list->addWidget(group);
+    }
     list->addStretch();
-    updatePreset();updateSummary();
+    panel->setVisible(!encoding);divider->setVisible(!encoding);
+    updateSummary();
     QTimer::singleShot(0,scroll,[this,oldScroll]{
         scroll->verticalScrollBar()->setValue(oldScroll);
     });
@@ -591,7 +600,7 @@ void MainWindow::enqueue(int onlyId){
     if(queue.isEmpty())return;
     total=queue.size();finished=failed=0;
     progress->setRange(0,total*100);progress->setValue(0);
-    stopping=false;encoding=true;selected=-1;panel->hide();notify({});
+    stopping=false;encoding=true;selected=0;panel->edit(batch,nullptr,{});notify({});
     rebuild();startNext();
 }
 void MainWindow::startNext(){

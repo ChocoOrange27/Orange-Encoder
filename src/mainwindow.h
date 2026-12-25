@@ -34,9 +34,8 @@ private:
     void probeEnded(bool success);
     void rebuild();
     void updateSummary();
-    void updatePreset();
     void applyBatch(const Options &o);
-    void setBatchMode();
+    Clip *previewClip();
     void selectPanel(int id);
     void setOptions(int id,const Options &o,bool linked);
     void addVersion(int clip);
@@ -51,6 +50,7 @@ private:
     void notify(const QString &msg, bool warning=false);
     void showDetails(int id);
     void showStatus(int id);
+    void renderStatus(const Version &v);
     QString outputDir(const Clip &c) const;
     Clip *owner(int id);
     Version *version(int id);
@@ -65,20 +65,19 @@ private:
     QString probing, lastFolder;
     std::optional<Media> importing;
     QStringList badFiles;
-    int serial=0, selected=-1, runningId=0, total=0, finished=0, failed=0;
+    int serial=0, selected=0, runningId=0, total=0, finished=0, failed=0;
     bool encoding=false, stopping=false, closing=false;
     QQueue<int> queue;
     SettingsPanel *panel;
     QScrollArea *scroll;
     QStackedWidget *stage;
-    QWidget *rows,*controls,*fileTools;
+    QWidget *rows,*fileTools,*divider;
     QVBoxLayout *list;
-    QPushButton *choose,*clear,*batchSettings,*go,*folder,*folderReset;
+    QPushButton *choose,*clear,*go,*folder,*folderReset;
     QLabel *summary,*notice,*destination,*numFiles;
-    QComboBox *batchPreset,*batchMode;
-    QDoubleSpinBox *batchSize;
     QProgressBar *progress;
     QHash<int,QLabel*> messages;
     QHash<int,QPushButton*> actions;
+    QHash<int,QComboBox*> formats;
 };
 } // namespace oe

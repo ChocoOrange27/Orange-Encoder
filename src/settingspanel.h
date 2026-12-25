@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "encode.h"
+#include "quality.h"
 #include "ui.h"
 
 namespace oe {
@@ -9,9 +9,12 @@ class SettingsPanel final : public QFrame {
 public:
     explicit SettingsPanel(QWidget *parent=nullptr);
     void edit(const Options &o, const Media *media, const QString &title);
+    void setPreviewSource(const QString &file);
+    void useQuality(int number) { factor->setValue(number); }
 signals:
     void changed(const oe::Options &options);
     void dismissed();
+    void compareRequested();
 private:
     void refresh();
     void commit();
@@ -19,12 +22,16 @@ private:
     Options value;
     std::optional<Media> source;
     bool loading = false;
-    QLabel *subject, *hint;
-    QWidget *advanced, *tracks;
-    QComboBox *format, *codec, *device, *height, *fps, *mode, *quality, *profile;
+    QLabel *subject, *hint, *heading, *qualityTitle, *qualityHelp;
+    QWidget *advanced, *tracks, *qualityArea, *modes;
+    QPushButton *back, *preview;
+    QualitySlider *quality;
+    QButtonGroup *mode;
+    QScrollArea *scroll;
+    QComboBox *preset,*format, *codec, *device, *height, *fps, *profile;
     QComboBox *audio, *channels, *sample, *audioRate, *depth, *chroma, *matrix, *speed;
     QDoubleSpinBox *target;
-    QSpinBox *rate, *gop;
+    QSpinBox *rate, *gop, *factor;
     QVBoxLayout *content;
 };
 } // namespace oe
