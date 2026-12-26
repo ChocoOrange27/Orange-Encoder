@@ -20,9 +20,11 @@ py -3 -X utf8 scripts/release-windows.py
 # 继续发布已经测试的本地版本，或恢复同一提交的上传
 py -3 -X utf8 scripts/release-windows.py --publish --resume
 
-# 对已发布的同一提交重新执行联网下载和验签
+# 对当前版本号对应的已发布标签重新执行联网下载和验签
 py -3 -X utf8 scripts/release-windows.py --verify-online
 ```
+
+构建脚本会把测试样片和回下载副本放在仓库内的临时目录，流程结束时自动清理。转码日志保留在 `.work/v版本号-tests.log`。创建草稿时直接使用 GitHub 的响应，遇到超时会先查询已有草稿，避免重复创建。
 
 上传仅包含安装程序、便携 ZIP、两份同名签名、项目源码 ZIP 以及 `SHA256SUMS-windows.txt`。脚本核对草稿中的资产名、字节数和 GitHub 返回的 SHA-256 后才发布，拒绝覆盖其他标签和资产。发布后从打包的 Qt 环境运行联网测试，以较早版本号查询，核对两个包和本版无更新，再下载其余文件复核清单。联网测试需要 HTTP 代理时，可仅为本次命令设置 `ORANGE_TEST_PROXY=http://主机:端口`。不影响正式应用，也不会关闭证书校验。下载验证失败时先检查已经发布的版本，使用 `--verify-online` 重试。
 

@@ -84,7 +84,8 @@ def previous_setup(explicit):
     return old
 
 
-def build(args):
+def build(args, trial):
+    run(PYTHON, "tests/release-windows.py")
     msys = args.msys.resolve()
     prefix = msys / "ucrt64"
     os.environ["PATH"] = str(prefix / "bin") + os.pathsep + os.environ["PATH"]
@@ -107,8 +108,6 @@ def build(args):
     stage = OUT / BUNDLE
     setup, portable = OUT / SETUP, OUT / ZIP
     run(PYTHON, "scripts/package.py", "--qt-root", prefix, "--engine", engine, "--build", BUILD, "--out", stage)
-    (ROOT / ".work").mkdir(exist_ok=True)
-    trial = Path(tempfile.mkdtemp(prefix="win-" + TAG + "-", dir=ROOT / ".work"))
     with ThreadPoolExecutor(max_workers=1) as pool:
         installer = pool.submit(run, PYTHON, "scripts/installer.py", "--makensis", compiler,
                                 "--portable", stage, "--out", setup)
@@ -129,7 +128,9 @@ def build(args):
         "--portable", stage, "--probe", probe)
     run(PYTHON, "scripts/package-sources.py", "--out", OUT / SOURCE)
     (OUT / SUMS).write_bytes(manifest(OUT))
-    print("Test outputs:", trial, flush=True)
+    log = ROOT / ".work" / f"{TAG}-tests.log"
+    shutil.copy2(smoke / "tests.log", log)
+    print("Test log:", log, flush=True)
 
 
 def manifest(folder):
@@ -148,6 +149,29 @@ def api(endpoint):
 
 def current():
     return next((r for r in api("releases?per_page=100") if r["tag_name"] == TAG), None)
+
+
+def create_draft(commit, notes):
+    # A freshly created draft can take a while to appear in the release list.
+    # Consume the creation response directly. Never POST twice after a timeout.
+    body = dict(tag_name=TAG, name=f"Orange Encoder {TAG} · Windows x64",
+                target_commitish=commit, draft=True, prerelease=False, body=notes)
+    try:
+        return json.loads(subprocess.check_output(
+            ["gh", "api", f"repos/{REPO}/releases", "--method", "POST", "--input", "-"],
+            input=json.dumps(body).encode("utf-8"), cwd=ROOT, timeout=90))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        for delay in (2, 4, 8, 16):
+            time.sleep(delay)
+            found = current()
+            if found:
+                return found
+        raise
+
+
+def require_free_tag():
+    refs = api("git/matching-refs/tags/" + TAG)
+    require(not any(item["ref"] == f"refs/tags/{TAG}" for item in refs), f"{TAG} already exists")
 
 
 def remote_git(*args):
@@ -192,16 +216,15 @@ def publish(commit):
             "Publish the verified commit from main")
     origin = read("git", "remote", "get-url", "--push", "origin").removesuffix(".git")
     require(origin in {f"https://github.com/{REPO}", f"git@github.com:{REPO}"}, "Unexpected origin")
-    require(not remote_git("ls-remote", "--tags", "origin", f"refs/tags/{TAG}"), f"{TAG} already exists")
+    require_free_tag()
     release = current()
     notes = NOTES.read_text(encoding="utf-8").strip()
     require(notes and TAG in notes, "Missing version in release notes")
     if not release:
-        remote_git("push", "origin", f"{commit}:refs/heads/main")
-        run("gh", "release", "create", TAG, "--repo", REPO, "--target", commit, "--draft",
-            "--title", f"Orange Encoder {TAG} · Windows x64", "--notes-file", NOTES)
-        release = current()
-    require(release and release["draft"] and not release["prerelease"]
+        if api("git/ref/heads/main")["object"]["sha"] != commit:
+            remote_git("push", "origin", f"{commit}:refs/heads/main")
+        release = create_draft(commit, notes)
+    require(release and release["tag_name"] == TAG and release["draft"] and not release["prerelease"]
             and release["target_commitish"] == commit and release["body"].replace("\r\n", "\n").strip() == notes,
             "Refusing to modify an unrelated draft or existing release")
     endpoint = "releases/" + str(release["id"])
@@ -223,20 +246,24 @@ def publish(commit):
     require(release["body"].replace("\r\n", "\n").strip() == notes and not release["prerelease"]
             and api("git/ref/heads/main")["object"]["sha"] == commit and revision() == commit,
             "Release notes or commit changed")
-    require(not remote_git("ls-remote", "--tags", "origin", f"refs/tags/{TAG}"), "Tag created during upload")
+    require_free_tag()
     run("gh", "api", "--method", "PATCH", f"repos/{REPO}/{endpoint}", "-F", "draft=false",
         "-f", "make_latest=true", "--silent")
-    remote_git("fetch", "origin", "tag", TAG)
+    # The published lightweight tag points to an already local commit.
+    tag = api("git/ref/tags/" + TAG)["object"]
+    require(tag["type"] == "commit" and tag["sha"] == commit, "Published tag mismatch")
+    if not read("git", "tag", "--list", TAG):
+        run("git", "update-ref", "refs/tags/" + TAG, commit, "0" * 40)
+    require(read("git", "rev-parse", "refs/tags/" + TAG) == commit, "Local tag mismatch")
 
 
-def verify_online(commit):
+def verify_online(commit, trial):
     release = api("releases/tags/" + TAG)
     require(not release["draft"] and not release["prerelease"]
             and api("git/ref/tags/" + TAG)["object"]["sha"] == commit, "Unexpected published revision")
     check_assets(release)
     print("Published:", release["html_url"], flush=True)
     # Use the shipped Qt libraries and Schannel, never the MSYS2 plug-ins.
-    trial = Path(tempfile.mkdtemp(prefix="verify-" + TAG + "-", dir=ROOT / ".work"))
     app = shutil.copytree(OUT / BUNDLE, trial / "app")
     client = shutil.copy2(BUILD / "orange_update_tests.exe", app)
     verifier = shutil.copy2(BUILD / "orange_signature_tests.exe", app)
@@ -246,7 +273,7 @@ def verify_online(commit):
     for i in range(4):
         dest = trial / str(i)
         try:
-            run(client, "--live-windows", "0.0.0", VERSION, dest, env=isolated(), timeout=600)
+            run(client, "--live-windows", "0.0.0", VERSION, dest, env=isolated(), timeout=1230)
             run("gh", "release", "download", TAG, "--repo", REPO, "--dir", dest,
                 "--pattern", SETUP + ".sig", "--pattern", ZIP + ".sig", "--pattern", SUMS,
                 "--pattern", SOURCE, env=download_env, timeout=300)
@@ -258,7 +285,7 @@ def verify_online(commit):
     require(manifest(dest) == (dest / SUMS).read_bytes() == (OUT / SUMS).read_bytes(),
             "Unexpected downloaded content")
     run(verifier, dest / SETUP, dest / ZIP, env=isolated())
-    print("Verified downloads:", dest, flush=True)
+    print("Verified all six downloads for", TAG, flush=True)
 
 
 def main():
@@ -287,11 +314,18 @@ def main():
         require(shutil.which("gh"), "Install GitHub CLI and run gh auth login")
     commit = revision()
     stamp = OUT / "tested.json"
+    scratch = ROOT / ".work"
+    scratch.mkdir(exist_ok=True)
+    if args.verify_online:
+        # The release script may have been maintained since publication.
+        # Use the tested tag and source archive for read-only verification.
+        commit = read("git", "rev-parse", f"refs/tags/{TAG}^{{commit}}")
     if not args.resume and not args.verify_online:
         require(not OUT.exists(), f"{OUT} already exists. Use --resume or move the old output first")
         if args.publish:
             require(NOTES.is_file() and current() is None, "Missing release notes or occupied version")
-        build(args)
+        with tempfile.TemporaryDirectory(prefix="win-" + TAG + "-", dir=scratch) as trial:
+            build(args, Path(trial))
         require(revision() == commit, "Source changed while building")
         stamp.write_text(json.dumps({"commit": commit, "manifest": sha(OUT / SUMS)}), encoding="ascii")
     require(json.loads(stamp.read_text(encoding="ascii")) == {"commit": commit, "manifest": sha(OUT / SUMS)}
@@ -306,7 +340,8 @@ def main():
             run(BUILD / "orange_signature_tests.exe", OUT / SETUP, OUT / ZIP)
         publish(commit)
     if args.publish or args.verify_online:
-        verify_online(commit)
+        with tempfile.TemporaryDirectory(prefix="verify-" + TAG + "-", dir=scratch) as trial:
+            verify_online(commit, Path(trial))
     print("PASS:", TAG, commit, OUT)
 
 

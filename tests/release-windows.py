@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Offline release-state regression tests. Never invoke GitHub or a signing key."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+scripts = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(scripts))
+spec = importlib.util.spec_from_file_location("release_windows", scripts / "release-windows.py")
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_create_uses_response_even_when_list_is_stale(self):
+        draft = {"id": 30, "tag_name": release.TAG, "draft": True}
+        with patch.object(release, "current") as lookup, patch.object(
+                subprocess, "check_output", return_value=json.dumps(draft).encode()) as post:
+            self.assertEqual(release.create_draft("abc", "中文发布说明"), draft)
+            lookup.assert_not_called()
+            data = json.loads(post.call_args.kwargs["input"])
+            self.assertTrue(data["draft"])
+            self.assertFalse(data["prerelease"])
+            self.assertEqual(data["target_commitish"], "abc")
+            self.assertEqual(data["body"], "中文发布说明")
+
+    def test_timeout_reconciles_without_second_post(self):
+        draft = {"id": 31, "tag_name": release.TAG, "draft": True}
+        with patch.object(release, "current", side_effect=[None, draft]), patch.object(
+                release.time, "sleep"), patch.object(subprocess, "check_output",
+                                                     side_effect=subprocess.TimeoutExpired("gh", 90)) as post:
+            self.assertEqual(release.create_draft("abc", "notes"), draft)
+            post.assert_called_once()
+
+    def test_release_guards(self):
+        with patch.object(release, "api", return_value=[{"ref": "refs/tags/" + release.TAG + "0"}]):
+            release.require_free_tag()
+        with patch.object(release, "api", return_value=[{"ref": "refs/tags/" + release.TAG}]):
+            with self.assertRaises(RuntimeError):
+                release.require_free_tag()
+        asset = {"id": 12, "name": release.SETUP, "size": 0, "state": "starter"}
+        draft = {"draft": True, "tag_name": release.TAG, "target_commitish": "abc", "assets": [asset]}
+        with patch.object(release, "run") as command:
+            with self.assertRaises(RuntimeError):
+                release.clear_incomplete(dict(draft, draft=False), "abc", release.SETUP)
+            with self.assertRaises(RuntimeError):
+                release.clear_incomplete(draft, "other", release.SETUP)
+            release.clear_incomplete(draft, "abc", release.ZIP)
+            asset.update(state="uploaded", size=123)
+            release.clear_incomplete(draft, "abc", release.SETUP)
+            command.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
