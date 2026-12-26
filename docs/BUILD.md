@@ -17,7 +17,7 @@ pacman -S --needed base-devel git diffutils tar xz make \
 
 ## 2. 构建精简引擎
 
-从 [FFmpeg 发布目录](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) 取得 `ffmpeg-9.1.tar.xz`，或者使用配套源码包中的同名文件。在 UCRT64 终端运行下面的命令。第二个参数是新的工作目录，建议使用不含空格的 MSYS 路径。
+从 [FFmpeg 发布目录](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) 取得 `ffmpeg-9.1.tar.xz`，或者使用含上游依赖的源码归档中 `upstream` 目录下的同名文件。在 UCRT64 终端运行下面的命令。第二个参数是新的工作目录，建议使用不含空格的 MSYS 路径。
 
 ```bash
 JOBS=8 bash scripts/build-engine.sh /path/to/ffmpeg-9.1.tar.xz /tmp/orange-engine
@@ -49,19 +49,35 @@ python scripts/package.py --qt-root $prefix --engine $engine
 python scripts/installer.py --makensis "$prefix\bin\makensis.exe"
 ```
 
-使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.5.2-windows-x64-setup.exe`。安装程序使用当前用户的开始菜单和卸载登记项。更新前先退出应用，选择原安装目录。
+使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.5.3-windows-x64-setup.exe`。安装程序使用当前用户的开始菜单和卸载登记项。更新前先退出应用，选择原安装目录。
 
 ## 5. 验证交付文件
 
 ```powershell
-python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.5.2-windows-x64
+$trial = Join-Path $PWD ".work\smoke-$([guid]::NewGuid())"
+python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.5.3-windows-x64 --out $trial
 ```
 
 脚本把便携包复制到临时中文路径，限制子进程的 PATH，加入测试程序和 Qt 离屏插件，再生成测试视频。结果及日志保存在控制台显示的目录。使用 `--out` 指定新的空目录。在支持 NVIDIA 和 Intel 硬编的电脑上追加 `--hardware` 可检查 H.264、H.265 以及 NVENC AV1。普通测试无需专用 GPU。完整使用场景和手工验收见 [TESTING.md](TESTING.md)。
 
+### 复查 Windows 下拉菜单
+
+离屏测试完成后，在同一 PowerShell 窗口中使用刚生成的样片和原生 Windows 平台插件再运行一次。每次运行使用新的空目录。
+
+```powershell
+$native = New-Item -ItemType Directory -Path "$trial\native-$([guid]::NewGuid())"
+$clips = Join-Path $trial '样片 01'
+& "$trial\离线测试 环境\orange_ui_tests.exe" -platform windows $native.FullName "$clips\海岸线 多轨.mkv" "$clips\晨光.mov" "$clips\竖屏无声.mp4"
+if ($LASTEXITCODE -ne 0) { throw 'Windows 原生界面测试失败' }
+```
+
+原生测试检查预设、队列和专业参数菜单的透明通道及窗口样式。另请启动便携目录中的 `OrangeEncoder.exe`，在 125% 缩放下切换深浅色，打开菜单观察圆角和阴影。仅查看 Qt 控件截图无法判断系统合成时有无黑边。
+
 ## 6. 重建 Windows 发布源码包
 
-v0.5.2 标签对应最初发布的 Mac 版本。请使用同一发布页的 `Orange-Encoder-0.5.2-windows-x64-sources.zip` 或其中 `REVISION.txt` 指向的 Git 提交来重建 Windows 版。在干净的 Git 工作区运行 `python scripts/package-sources.py` 可以归档当前提交。另加 `--upstream --sources <MSYS2 源码包目录> --ffmpeg <FFmpeg 源码包目录>` 可将 [sources.tsv](sources.tsv) 中的上游源码一并校验、归档。
+Windows 弹窗黑边修复版对应 [v0.5.3 标签](https://github.com/ChocoOrange27/Orange-Encoder/tree/v0.5.3)。也可从[发布页](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.3)下载 `Orange-Encoder-0.5.3-windows-x64-sources.zip`，其中 `REVISION.txt` 记录具体提交。核验下载文件时，将 PowerShell 的 `Get-FileHash -Algorithm SHA256` 结果与同页 `SHA256SUMS-windows.txt` 中对应的安装版、便携 ZIP 或源码 ZIP 条目比对。
+
+在干净的 Git 工作区运行 `python scripts/package-sources.py` 可以归档当前提交。另加 `--upstream --sources <MSYS2 源码包目录> --ffmpeg <FFmpeg 源码包目录>` 可将 [sources.tsv](sources.tsv) 中的上游源码一并校验、归档。重建旧版 Windows v0.5.2 时，请使用该发布页的 Windows 专用源码 ZIP。原 v0.5.2 标签对应 Mac 版。
 
 Windows 使用 Qt 6.9 及以上版本的扩展客户区接口，并通过 DWM 设置窗框外观。较早的 Qt 保留标准标题栏。曲面采样在 Qt 的本地画面上完成，无需额外图形驱动或录屏权限。
 

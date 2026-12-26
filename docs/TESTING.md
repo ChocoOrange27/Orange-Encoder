@@ -19,6 +19,12 @@
 
 [Mac 启动界面](macos-welcome.png) · [深色队列](macos.png) · [浅色队列](macos-light.png) · [长队列滚动](macos-scroll.png)
 
+# Windows 0.5.3 下拉菜单黑边修复
+
+在 Windows 125% 缩放下，上一轮对照测试比较了系统实际合成后的菜单边缘。同一组 419 个采样点中，修复前有 419 个黑色像素，修复后为 0 个。该读数仅对应这组截图和采样位置。Qt 控件单独截图时会保留透明度，因此即使实际弹窗出现黑框，控件截图也可能看起来正常。
+
+本版在 Windows 上为透明弹窗设置无边框窗口标志。使用 `windows` 平台插件复测 v0.5.3，浅色预设、深色预设、队列版本预设和专业参数中的 YUV 矩阵菜单均有 Alpha 通道，且原生窗口的扩展样式均包含 `WS_EX_LAYERED`。鼠标选择、方向键、回车确认及 Esc 取消均通过。复测命令见 [Windows 构建与测试](BUILD.md)。
+
 # Windows 0.5.2 验证记录
 
 测试机为 Windows 11 x64（内部版本 26300）、Intel Core i9-13900HX、GeForce RTX 5070 Ti Laptop GPU（驱动 32.0.16.2140）和 Intel UHD Graphics（驱动 32.0.101.7082）。测试素材由本地 FFmpeg 生成。

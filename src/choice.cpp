@@ -225,7 +225,13 @@ protected:
         auto *list=view();
         if(!popup){
             popup=list->window();
-            popup->setWindowFlag(Qt::NoDropShadowWindowHint);
+            auto flags=popup->windowFlags()|Qt::NoDropShadowWindowHint;
+#ifdef Q_OS_WIN
+            // Qt's Windows backing store needs a frameless window as well as
+            // an alpha channel to composite the rounded popup's shadow.
+            flags|=Qt::FramelessWindowHint;
+#endif
+            popup->setWindowFlags(flags);
             popup->setAttribute(Qt::WA_TranslucentBackground);
             popup->setAttribute(Qt::WA_DontShowOnScreen,window()->testAttribute(Qt::WA_DontShowOnScreen));
             popup->installEventFilter(this);

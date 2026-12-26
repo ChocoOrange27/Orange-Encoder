@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mainwindow.h"
 #include <functional>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #ifdef Q_OS_MACOS
 bool checkMacGlass(QWidget *window,bool dark);
@@ -52,11 +55,22 @@ int main(int argc,char **argv) {
     auto menuCapture=[&](QComboBox *box,const QString &name){
         idle();
         auto *popup=box->view()->window();
+#ifdef Q_OS_WIN
+        // A QWidget grab preserves alpha even when the real Windows popup
+        // blits its transparent shadow margins as an opaque black rectangle.
+        if(app.platformName()=="windows"){
+            const auto hwnd=reinterpret_cast<HWND>(popup->winId());
+            const auto layered=GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_LAYERED;
+            const auto alpha=popup->windowHandle()->format().hasAlpha();
+            qInfo()<<name<<"alpha"<<alpha<<"layered"<<bool(layered)<<popup->windowFlags();
+            if(!layered||!alpha)return false;
+        }
+#endif
         QPixmap image=window.grab();
         QPainter painter(&image);
         painter.drawPixmap(window.mapFromGlobal(popup->mapToGlobal(QPoint())),popup->grab());
         painter.end();
-        image.save(scratch.filePath(name+".png"));
+        return image.save(scratch.filePath(name+".png"));
     };
     auto menuKey=[&](QComboBox *box,Qt::Key code){
         QKeyEvent event(QEvent::KeyPress,code,Qt::NoModifier);
@@ -159,7 +173,7 @@ int main(int argc,char **argv) {
     preset->showPopup();idle();
     REQUIRE(preset->view()->isVisible());
     menuMouse(preset,1,QEvent::MouseMove);
-    menuCapture(preset,"presets-light");
+    REQUIRE(menuCapture(preset,"presets-light"));
     REQUIRE(preset->currentIndex()==0);
     const QPoint anchor=preset->mapToGlobal(QPoint(0,preset->height()));
     const QPoint origin=preset->view()->viewport()->mapToGlobal(QPoint());
@@ -172,7 +186,7 @@ int main(int argc,char **argv) {
     idle();idle();
     preset->showPopup();idle();
     menuKey(preset,Qt::Key_Home);menuKey(preset,Qt::Key_Down);
-    menuCapture(preset,"presets-dark");
+    REQUIRE(menuCapture(preset,"presets-dark"));
     REQUIRE(preset->view()->currentIndex().row()==1&&preset->currentIndex()==0);
     menuKey(preset,Qt::Key_Return);
     REQUIRE(preset->currentIndex()==1&&!preset->view()->isVisible());
@@ -242,7 +256,7 @@ int main(int argc,char **argv) {
     cap("queue");
     auto *rowMenu=combo("版本 1 的预设");
     REQUIRE(rowMenu);
-    rowMenu->showPopup();menuCapture(rowMenu,"version-menu");
+    rowMenu->showPopup();REQUIRE(menuCapture(rowMenu,"version-menu"));
     menuKey(rowMenu,Qt::Key_Escape);
     REQUIRE(!rowMenu->view()->isVisible()&&rowMenu->currentIndex()==0);
     REQUIRE(window.findChildren<QWidget*>("version").size()==3);
@@ -381,7 +395,7 @@ int main(int argc,char **argv) {
     REQUIRE(combo("位深"));
     auto *matrix=combo("色彩空间 · YUV 矩阵");
     REQUIRE(matrix);
-    matrix->showPopup();menuCapture(matrix,"color-menu");
+    matrix->showPopup();REQUIRE(menuCapture(matrix,"color-menu"));
     REQUIRE(matrix->view()->isVisible());
     const int menuEnd=matrix->view()->mapToGlobal(QPoint(0,matrix->view()->height())).y();
     REQUIRE(menuEnd<=window.mapToGlobal(QPoint(0,window.height())).y());

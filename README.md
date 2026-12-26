@@ -5,9 +5,11 @@
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.5.2 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/Orange-Encoder-0.5.2-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」 |
-| Windows x64 | [v0.5.2 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/Orange-Encoder-0.5.2-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/Orange-Encoder-0.5.2-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
+| Windows x64 | [v0.5.3 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/Orange-Encoder-0.5.3-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/Orange-Encoder-0.5.3-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。请从[发布页](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.2)下载并核对校验文件，Windows 使用 `SHA256SUMS-windows.txt`，Mac 使用 `SHA256SUMS.txt`。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
+Windows v0.5.3 修复了预设、队列及专业参数下拉菜单圆角外的黑框。安装版用户请先退出应用，再选择原安装目录更新。便携版用户请将新版完整解压到新目录。
+
+Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。下载后请核对 [Windows 校验文件](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/SHA256SUMS-windows.txt)或 [Mac 校验文件](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/SHA256SUMS.txt)。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
 ![Orange Encoder 在 macOS 27 上的深色启动界面](docs/macos-welcome.png)
 
