@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Assemble a Windows UCRT64 portable build. Only traverse our own runtime roots."""
 import argparse
+import csv
 import hashlib
 from pathlib import Path
 import os
@@ -12,6 +13,11 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.search(r"project\(OrangeEncoder VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
 BUNDLE = f"Orange-Encoder-{VERSION}-windows-x64"
+
+
+def components():
+    with (ROOT / "docs/sources.tsv").open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
 
 
 def deploy(prefix, engine, build, out):
@@ -32,7 +38,10 @@ def deploy(prefix, engine, build, out):
         known = {p.name.lower() for p in seeds}
         while pending:
             file = pending.pop()
-            data = subprocess.check_output([runtime / "objdump.exe", "-p", file])
+            # MinGW binutils can reject non-ASCII directory names in argv.
+            data = subprocess.check_output([runtime / "objdump.exe", "-p", file.name], cwd=file.parent)
+            if b"pei-x86-64" not in data:
+                raise RuntimeError(f"Expected an x64 Windows executable or DLL: {file}")
             for entry in re.findall(rb"DLL Name:\s*(\S+)", data):
                 name = entry.decode("ascii").lower()
                 if name in known:
@@ -44,7 +53,7 @@ def deploy(prefix, engine, build, out):
                     raise RuntimeError(f"{file.name} imports unavailable {name}")
 
     app = copy(build / "OrangeEncoder.exe", out)
-    subprocess.run([runtime / "strip.exe", "-s", app], check=True)
+    subprocess.run([runtime / "strip.exe", "-s", app.name], check=True, cwd=out)
     plugins = prefix / "share/qt6/plugins"
     gui = [app]
     for subpath in ("platforms/qwindows.dll", "imageformats/qico.dll"):
@@ -65,6 +74,13 @@ def deploy(prefix, engine, build, out):
     runtime_env = dict(os.environ, PATH=str(system))
     for exe in binaries[:2]:
         subprocess.run([exe, "-version"], check=True, env=runtime_env, cwd=tools, stdout=subprocess.DEVNULL)
+    # Check the compiled-in encoders even on hosts without the corresponding GPU.
+    listing = subprocess.check_output([binaries[0], "-hide_banner", "-encoders"], env=runtime_env, cwd=tools)
+    available = {name.decode("ascii") for name in re.findall(rb"^\s*V\S{5}\s+([\w-]+)", listing, re.M)}
+    required = {"libx264", "libx265", "libsvtav1", "libvpx-vp9", "prores_ks", "png"}
+    required.update(f"{codec}_{gpu}" for codec in ("h264", "hevc", "av1") for gpu in ("nvenc", "qsv", "amf"))
+    if required - available:
+        raise RuntimeError(f"Missing FFmpeg encoders: {sorted(required - available)}")
 
     copy(ROOT / "LICENSE", out)
     copy(ROOT / "README.md", out)
@@ -73,13 +89,13 @@ def deploy(prefix, engine, build, out):
     shutil.copytree(ROOT / "third_party", licenses)
     copy(ROOT / "docs/THIRD_PARTY.md", licenses)
     copy(ROOT / "docs/sources.tsv", licenses)
-    packages = (
-        "qt6-base libgcc libstdc++ libwinpthread libb2 brotli bzip2 double-conversion "
-        "freetype gettext-runtime glib2 graphite2 harfbuzz libffi libiconv libpng md4c pcre2 "
-        "zlib zstd dav1d libvpl svt-av1 opus ffnvcodec-headers amf-headers"
-    ).split()
-    for name in packages:
-        shutil.copytree(prefix / "share/licenses" / name, licenses / name)
+    for row in components():
+        name = row["component"]
+        dest = licenses / ("x264" if name == "libx264" else name)
+        if not dest.is_dir():  # Some notices are supplied in third_party.
+            shutil.copytree(prefix / "share/licenses" / name, dest)
+        if not any(p.is_file() for p in dest.rglob("*")):
+            raise RuntimeError(f"Missing license files for {name}")
     print(f"{out}  {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()):,} bytes")
 
 

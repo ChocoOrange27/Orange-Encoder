@@ -108,10 +108,36 @@ int main(int argc,char **argv) {
         REQUIRE(closeWindow->shortcut()==QKeySequence::Close);
         REQUIRE(quit->shortcut()==QKeySequence::Quit);
     }
+#elif defined(Q_OS_WIN)
+    auto shortcut=[&](QKeySequence key)->QShortcut*{
+        for(auto *s:window.findChildren<QShortcut*>())
+            if(s->isEnabled()&&s->keys().contains(key))return s;
+        return nullptr;
+    };
+    REQUIRE(shortcut(QKeySequence(Qt::CTRL|Qt::Key_O)));
+    REQUIRE(shortcut(QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O)));
+    auto *closeWindow=shortcut(QKeySequence(Qt::CTRL|Qt::Key_W));
+    REQUIRE(closeWindow);
 #endif
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
     REQUIRE(checkOptics());
+#ifdef Q_OS_WIN
+    auto *folder=button("添加文件夹");
+    REQUIRE(folder);
+    const auto idleButton=folder->grab().toImage();
+    const QPointF inside=folder->rect().center(),outside(-5,-5);
+    QMouseEvent press(QEvent::MouseButtonPress,inside,folder->mapToGlobal(inside),
+                      Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease,outside,folder->mapToGlobal(outside),
+                        Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+    QApplication::sendEvent(folder,&press);
+    cap("pressed");
+    REQUIRE(folder->isDown()&&folder->grab().toImage()!=idleButton);
+    QApplication::sendEvent(folder,&release);
+    REQUIRE(!folder->isDown());
+    REQUIRE(wait([&]{return folder->grab().toImage()==idleButton;},1500));
+#endif
 #ifdef Q_OS_MACOS
     REQUIRE(checkMacGlass(&window,true));
 #endif
@@ -120,6 +146,9 @@ int main(int argc,char **argv) {
     REQUIRE(!oe::darkMode()&&button("浅色模式")->isChecked());
     REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
              .value("dark",true).toBool());
+#ifdef Q_OS_WIN
+    wait([]{return false;},300);
+#endif
     idle();cap("empty-light");
     REQUIRE(checkOptics());
 #ifdef Q_OS_MACOS
@@ -224,7 +253,11 @@ int main(int argc,char **argv) {
     REQUIRE(sizeBar->isVisible()&&sizeBar->accessibleName().contains(share->text()));
     const auto balancedAmount=amount->text();
     const QColor darkInk=amount->palette().color(QPalette::WindowText);
-    button("浅色模式")->click();idle();cap("light");
+    button("浅色模式")->click();
+#ifdef Q_OS_WIN
+    wait([]{return false;},300);
+#endif
+    idle();cap("light");
     REQUIRE(!oe::darkMode()&&amount->text()==balancedAmount&&slider->value()==2);
     REQUIRE(darkInk.lightness()>amount->palette().color(QPalette::WindowText).lightness());
     button("深色模式")->click();idle();
@@ -329,6 +362,11 @@ int main(int argc,char **argv) {
     REQUIRE(device&&device->count()==1&&device->currentData()=="cpu");
 #endif
     REQUIRE(device->findData("nvenc")==-1);
+#elif defined(Q_OS_WIN)
+    const auto *device=combo("编码设备");
+    REQUIRE(device&&device->isEnabled()&&device->currentData()=="auto");
+    for(const auto *id:{"auto","cpu","nvenc","qsv","amf"})REQUIRE(device->findData(id)>=0);
+    REQUIRE(device->findData("videotoolbox")==-1);
 #endif
     REQUIRE(scope->text().startsWith("预计大小")&&scope->text().contains("已试算"));
     slider->setValue(3);idle();REQUIRE(factor->value()==18);
@@ -371,6 +409,14 @@ int main(int argc,char **argv) {
     cap("done");
     for(auto *l:window.findChildren<QLabel*>())if(l->isVisible()&&l->objectName()=="err")qCritical()<<l->toolTip();
     REQUIRE(button("再次转码"));
+#ifdef Q_OS_WIN
+    window.resize(910,570);cap("done-compact");
+    REQUIRE(button("打开目录")&&!button("打开目录")->icon().isNull());
+    for(auto *name:window.findChildren<QLabel*>("name"))
+        if(name->isVisible()&&name->parentWidget()->objectName()=="version")REQUIRE(name->width()>=72);
+    window.resize(1120,738);idle();
+    REQUIRE(button("打开目录")&&button("打开目录")->text()=="打开目录");
+#endif
     REQUIRE(scratch.entryList({"*.mp4","*.mov","*.mkv","*.webm"},QDir::Files).size()==7);
     button("再次转码")->click();
     REQUIRE(button("停止全部"));button("停止全部")->click();
@@ -396,6 +442,58 @@ int main(int argc,char **argv) {
     REQUIRE(button("选择视频"));
 #ifdef Q_OS_MACOS
     closeWindow->trigger();
+    REQUIRE(!window.isVisible());
+#elif defined(Q_OS_WIN)
+    // Keep the extra inputs separate from the eight queue outputs checked by smoke.py.
+    QTemporaryDir clips(scratch.absoluteFilePath("scroll-XXXXXX"));
+    REQUIRE(clips.isValid());
+    QStringList paths;
+    for(int i=0;i<10;++i){
+        const auto &source=samples.at(i%samples.size());
+        paths<<clips.filePath(QString("%1  %2").arg(i+1,2,10,QChar('0')).arg(oe::fileLabel(source)));
+        REQUIRE(QFile::copy(source,paths.last()));
+    }
+    REQUIRE(combo("整批预设"));
+    activate(combo("整批预设"),0);
+    window.addPaths(paths);
+    REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled()
+        &&window.findChildren<QLabel*>("poster").size()==paths.size();},60000));
+    idle(); // Let the deferred scroll restoration after the final rebuild finish.
+    auto *queue=window.findChild<QWidget*>("queue");
+    auto *footer=window.findChild<QWidget*>("footer");
+    REQUIRE(queue&&footer);
+    auto *list=queue->findChild<QScrollArea*>();
+    REQUIRE(list&&list->verticalScrollBar()->maximum()>0);
+    auto *scroll=list->verticalScrollBar();
+    scroll->setValue(scroll->maximum());
+    idle();
+    // Align a real thumbnail just beneath the top of the bar. Sample above
+    // the folder button, in logical coordinates even at fractional DPI.
+    const auto posters=list->findChildren<QLabel*>("poster");
+    REQUIRE(posters.size()==paths.size());
+    const QPoint poster=posters.at(posters.size()-2)->mapTo(&window,QPoint());
+    const int top=footer->mapTo(&window,QPoint()).y();
+    const int offset=scroll->value()+poster.y()-top;
+    REQUIRE(offset>0&&offset<scroll->maximum());
+    const QRect band(poster.x()+8,top+4,posters.first()->width()-16,9);
+    const QRect inspector(runner->mapTo(&window,QPoint()),runner->size());
+    const auto base=window.grab(band).toImage();
+    const auto fixed=window.grab(inspector).toImage();
+    REQUIRE(!base.isNull()&&!fixed.isNull());
+    scroll->setValue(offset);
+    cap("scroll");
+    const auto beneath=window.grab(band).toImage();
+    REQUIRE(base.size()==beneath.size()&&fixed==window.grab(inspector).toImage());
+    int changed=0;
+    for(int y=0;y<base.height();++y)for(int x=0;x<base.width();++x){
+        const auto a=base.pixel(x,y),b=beneath.pixel(x,y);
+        if(qAbs(qRed(a)-qRed(b))+qAbs(qGreen(a)-qGreen(b))+qAbs(qBlue(a)-qBlue(b))>6)++changed;
+    }
+    qInfo()<<"scroll colour change"<<changed<<"of"<<base.width()*base.height()<<"pixels";
+    REQUIRE(oe::reduceTransparency()?base==beneath:changed>base.width()*base.height()/10);
+    scroll->setValue(scroll->maximum());idle();
+    REQUIRE(base==window.grab(band).toImage());
+    closeWindow->activated();
     REQUIRE(!window.isVisible());
 #endif
     qInfo()<<"UI PASS";

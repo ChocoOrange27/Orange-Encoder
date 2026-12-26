@@ -92,11 +92,11 @@ void Runner::finished(int code, QProcess::ExitStatus status) {
             || lower.contains("error opening input") || (lower.contains("error opening output") && !missing)
             || lower.contains("error while decoding") || lower.contains("error submitting a packet to the decoder");
         // Audio/subtitles may have advanced out_time_us even though the first
-        // video frame failed to open a VideoToolbox session.
-        const bool vtInit = current.endsWith("_videotoolbox") &&
-            (lower.contains("cannot create compression session") || lower.contains("error while opening encoder"));
+        // video frame failed to open a hardware encoder.
+        const bool encoderInit = lower.contains("error while opening encoder") ||
+            (current.endsWith("_videotoolbox") && lower.contains("cannot create compression session"));
         if (!checking && !remaining.isEmpty() && hw && !io
-                && (percent == 0 || vtInit || lower.contains("error encoding a frame") || lower.contains("device failed"))) {
+                && (percent == 0 || encoderInit || lower.contains("error encoding a frame") || lower.contains("device failed"))) {
             retried = true;
             QTimer::singleShot(0,this,&Runner::nextEncoder);
             return;

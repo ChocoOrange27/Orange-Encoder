@@ -22,7 +22,17 @@ protected:
             const auto r=QRectF(rect()).adjusted(dx,dy,-dx,-dy);
             const qreal radius=r.height()*.5;
             const auto role=amber?GlassRole::Accent:GlassRole::Capsule;
+#ifdef Q_OS_WIN
+            auto scene=GlassCanvas::underControl(this,r);
+            const qreal lift=(1.-pressure)*(.65+.35*response.hover());
+            p.setPen(Qt::NoPen);
+            for(int i=1;i<=3;++i){
+                p.setBrush(QColor(7,20,36,qRound(lift*(darkMode()?10:7))));
+                p.drawRoundedRect(r.translated(0,lift*i*.46).adjusted(-.35,0,.35,0),radius,radius);
+            }
+#else
             auto scene=(objectName()=="secondary"||amber)?GlassCanvas::sample(this,r):QImage();
+#endif
             paintGlass(p,r,radius,role,scene,response.focus(),response.hover(),pressure);
             if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
                 p.setPen(QPen(palette().color(QPalette::Highlight),1.4));p.setBrush(Qt::NoBrush);

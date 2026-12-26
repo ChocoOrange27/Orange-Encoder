@@ -116,14 +116,14 @@ def main():
     for folder in [gallery, queue, out]:
         folder.mkdir()
 
-    def run(*cmd, expected=0):
+    def run(*cmd, expected=0, diagnostics=False):
         result = subprocess.run(cmd, cwd=base, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)
         with (base / "tests.log").open("ab") as f:
             f.write((" ".join(map(str, cmd)) + "\n").encode("utf8") + result.stderr)
         if result.returncode != expected:
             print(result.stderr[-2400:].decode("utf8", errors="replace"))
             raise RuntimeError(f"{cmd[0]} returned {result.returncode}")
-        return result.stdout
+        return result.stderr if diagnostics else result.stdout
 
     def ffmpeg(*params):
         return run(encoder, "-nostdin", "-n", "-v", "error", "-xerror", *params)
@@ -211,6 +211,29 @@ def main():
             check(0, *presets[0], "size", device)
             check(1, *presets[1], "deep", device)
         check(4, *presets[4], "deep", "nvenc")
+        # Audio can advance out_time_us before a device rejects the first video
+        # frame. The minimum supported dimensions depend on the GPU and driver.
+        tiny = gallery / "微型 含音频.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=16x16:r=30:d=2",
+               "-f", "lavfi", "-i", "sine=frequency=850:sample_rate=48000:duration=2",
+               "-c:v", "libx264", "-c:a", "aac", tiny)
+        original = digest(tiny)
+        prior = set(out.iterdir())
+        log = run(cli, tiny, out, "0", "auto", "tracks", diagnostics=True)
+        [file] = set(out.iterdir()) - prior
+        tracks, duration = streams(file)
+        verify(abs(duration - 2) < .2 and [t["codec_name"] for t in tracks] == ["h264", "aac"], file)
+        verify(tracks[0]["width"] == tracks[0]["height"] == 16 and b"h264_nvenc" in log, file)
+        alternatives = (b"h264_qsv", b"h264_amf", b"libx264")
+        if any(name in log for name in alternatives):
+            prior = set(out.iterdir())
+            log = run(cli, tiny, out, "0", "nvenc", "tracks", expected=1, diagnostics=True)
+            verify(b"h264_nvenc" in log and not any(name in log for name in alternatives)
+                   and set(out.iterdir()) == prior, "Manual NVENC retried or left partial files")
+            print("16x16 with audio: automatic fallback and manual NVENC failure verified", flush=True)
+        else:
+            print("16x16 with audio: NVENC accepted input, skipping forced failure check", flush=True)
+        verify(digest(tiny) == original, "Tiny input changed")
     run(gui, queue, *inputs)
     verify(before == [digest(p) for p in inputs] == [digest(queue / p.name) for p in inputs], "Source changed")
     outputs = [p for p in queue.iterdir() if p.suffix in (".mp4", ".mov", ".mkv") and not (gallery / p.name).exists()]

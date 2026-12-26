@@ -4,7 +4,11 @@
 
 namespace oe {
 namespace {
+#ifdef Q_OS_WIN
+constexpr int glintSize=196;
+#else
 constexpr int glintSize=140;
+#endif
 QRect reflectionArea(QPointF at) {
     return QRect(at.toPoint()-QPoint(glintSize,glintSize),QSize(glintSize*2+1,glintSize*2+1));
 }
@@ -29,8 +33,7 @@ public:
         parentWidget()->installEventFilter(this);
         auto *scroll=area->verticalScrollBar();
         auto refresh=[this,scroll]{
-            setVisible(!reduceTransparency()&&(bottom?scroll->value()<scroll->maximum():
-                                                     scroll->value()>scroll->minimum()));
+            setVisible(bottom?scroll->value()<scroll->maximum():scroll->value()>scroll->minimum());
         };
         connect(scroll,&QScrollBar::rangeChanged,this,refresh);
         connect(scroll,&QScrollBar::valueChanged,this,refresh);
@@ -64,7 +67,7 @@ private:
 };
 } // namespace
 
-#ifndef Q_OS_MACOS
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 bool reduceGlassMotion(){return false;}
 bool reduceTransparency(){return false;}
 #endif
@@ -72,6 +75,8 @@ bool reduceTransparency(){return false;}
 GlassCanvas::GlassCanvas(QWidget *parent):QWidget(parent) {
 #ifdef Q_OS_MACOS
     prepareGlass();
+#elif defined(Q_OS_WIN)
+    prepareWindowsGlass();
 #endif
     glint.setEasingCurve(QEasingCurve::OutCubic);
     connect(&glint,&QVariantAnimation::valueChanged,this,[this]{update(reflectionArea(pointer));});
@@ -97,7 +102,7 @@ void GlassCanvas::scheduleSpill(){
 }
 void GlassCanvas::refreshSpill(){
     spillPending=false;
-    if(!queue||!bar)return;
+    if(!queue||!bar||!queue->widget())return;
     // Continue the clipped queue into the colour layer *under* the bar.
     // Only render the narrow strip crossing it, at half resolution, then
     // scatter the colours enough that no filename competes with the controls.
@@ -123,6 +128,8 @@ void GlassCanvas::refreshSpill(){
     }
 #ifdef Q_OS_MACOS
     if(nativeActive)syncSpill();
+#elif defined(Q_OS_WIN)
+    renderBar();
 #endif
     update(bar->geometry());
 }
@@ -167,6 +174,48 @@ QImage GlassCanvas::sample(const QWidget *widget,const QRectF &rect){
     return scene.copy(QRectF(area.x()*sx,area.y()*sy,area.width()*sx,area.height()*sy).toRect());
 }
 
+#ifdef Q_OS_WIN
+// The footer is a separate lens. A scroll changes its incident light, never
+// the static landscape or inspector. Refract the thumbnail colours together
+// with the scene, below the specular layer and the controls.
+void GlassCanvas::renderBar(){
+    if(!bar||bar->size().isEmpty()||art.isNull())return;
+    const qreal scale=qMin(2.,devicePixelRatioF());
+    auto scene=opaque?QImage():sample(this,bar->geometry());
+    if(!scene.isNull()&&!spill.isNull()){
+        QPainter behind(&scene);
+        behind.setRenderHint(QPainter::SmoothPixmapTransform);
+        behind.scale(qreal(scene.width())/(bar->width()+24),qreal(scene.height())/(bar->height()+24));
+        behind.drawImage(QRectF(12,12,bar->width(),bar->height()),spill);
+    }
+    barLens=QImage(bar->size()*scale,QImage::Format_ARGB32_Premultiplied);
+    barLens.setDevicePixelRatio(scale);
+    barLens.fill(Qt::transparent);
+    QPainter lens(&barLens);
+    paintGlass(lens,bar->rect(),bar->height()*.5,GlassRole::Bar,scene);
+}
+
+QImage GlassCanvas::underControl(const QWidget *widget,const QRectF &rect){
+    if(reduceTransparency())return {};
+    auto *ancestor=widget;
+    while(ancestor&&!dynamic_cast<const GlassCanvas*>(ancestor))ancestor=ancestor->parentWidget();
+    const auto *canvas=static_cast<const GlassCanvas*>(ancestor);
+    if(!canvas||canvas->cache.isNull())return {};
+    const auto area=rect.adjusted(-12,-12,12,12).translated(widget->mapTo(canvas,QPoint()));
+    const auto scale=qMin(2.,widget->devicePixelRatioF());
+    QImage result((area.size()*scale).toSize(),QImage::Format_ARGB32_Premultiplied);
+    result.fill(Qt::transparent);
+    QPainter p(&result);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.scale(result.width()/area.width(),result.height()/area.height());
+    p.translate(-area.topLeft());
+    p.drawPixmap(canvas->rect(),canvas->cache);
+    if(canvas->bar&&canvas->bar->geometry().intersects(area.toAlignedRect()))
+        p.drawImage(canvas->bar->geometry(),canvas->barLens);
+    return result;
+}
+#endif
+
 QPixmap GlassCanvas::render(bool native) const {
     const auto dpr=qMin(devicePixelRatioF(),qSqrt(2500000./qMax(1.,qreal(width())*height())));
     QPixmap buffer((size()*dpr).expandedTo(QSize(1,1)));
@@ -179,6 +228,9 @@ QPixmap GlassCanvas::render(bool native) const {
         const QRectF bounds(s.pane->geometry());
         if(!native){
             shadow(p,bounds,s.radius(),wasDark);
+#ifdef Q_OS_WIN
+            if(s.role==GlassRole::Bar)continue;
+#endif
             paintGlass(p,bounds,s.radius(),s.role,opaque?QImage():sample(this,bounds));
         }else if(s.role==GlassRole::Bar){
             // Clear glass leaves the underlying colours intact. A small
@@ -204,6 +256,13 @@ QPixmap GlassCanvas::render(bool native) const {
 void GlassCanvas::paintEvent(QPaintEvent *) {
     const bool themeChanged=art.isNull()||wasDark!=darkMode();
     if(themeChanged){
+#ifdef Q_OS_WIN
+        if(!cache.isNull()&&!reduceGlassMotion()&&!opaque&&cachedSize==size()){
+            previous=cache;
+            appearance.stop();
+            appearance.start();
+        }
+#endif
         wasDark=darkMode();
         art=landscape(wasDark);
     }
@@ -212,6 +271,8 @@ void GlassCanvas::paintEvent(QPaintEvent *) {
         cachedSize=size();
 #ifdef Q_OS_MACOS
         nativeActive=syncGlass();
+#elif defined(Q_OS_WIN)
+        renderBar();
 #endif
         cache=render(nativeActive);
         scheduleSpill();
@@ -223,6 +284,14 @@ void GlassCanvas::paintEvent(QPaintEvent *) {
     if(nativeActive&&!snapshot)p.setCompositionMode(QPainter::CompositionMode_Source);
     p.drawPixmap(rect(),snapshot?render(false):cache);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+#ifdef Q_OS_WIN
+    if(!previous.isNull()){
+        p.setOpacity(appearance.currentValue().toReal());
+        p.drawPixmap(rect(),previous);
+        p.setOpacity(1.);
+    }
+    if(bar&&!barLens.isNull())p.drawImage(bar->geometry(),barLens);
+#else
     if((!nativeActive||snapshot)&&!spill.isNull()&&bar&&!opaque){
         p.save();
         QPainterPath mask;mask.addRoundedRect(bar->geometry(),bar->height()*.5,bar->height()*.5);
@@ -230,6 +299,7 @@ void GlassCanvas::paintEvent(QPaintEvent *) {
         p.setOpacity(.58);p.drawImage(bar->geometry(),spill);
         p.restore();
     }
+#endif
     if(!hovered||!hovered->isVisible()||glint.currentValue().toReal()<=0)return;
     p.setRenderHint(QPainter::Antialiasing);
     p.setOpacity(glint.currentValue().toReal());
@@ -242,6 +312,28 @@ void GlassCanvas::paintEvent(QPaintEvent *) {
     for(const auto &s:surfaces){
         if(s.pane==hovered){
             p.drawRoundedRect(QRectF(hovered->geometry()).adjusted(.8,.8,-.8,-.8),s.radius()-.8,s.radius()-.8);
+#ifdef Q_OS_WIN
+            // Follow the point of incidence around the inner lip. The short
+            // white reflection and broader coloured band move together.
+            const auto g=QRectF(hovered->geometry());
+            const auto r=s.radius();
+            const QPointF centre(qBound(g.left()+r,pointer.x(),g.right()-r),
+                                 qBound(g.top()+r,pointer.y(),g.bottom()-r));
+            const auto delta=pointer-centre;
+            const auto length=qMax(.001,qHypot(delta.x(),delta.y()));
+            const QPointF hit=centre+delta*(r/length);
+            QRadialGradient sheen(hit,86);
+            sheen.setColorAt(0,QColor(255,255,255,187));
+            sheen.setColorAt(.4,QColor(199,233,255,67));
+            sheen.setColorAt(1,Qt::transparent);
+            p.setPen(QPen(QBrush(sheen),1.3));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(g.adjusted(1.,1.,-1.,-1.),r-1,r-1);
+            sheen.setColorAt(0,QColor(186,229,255,31));
+            sheen.setColorAt(.4,QColor(187,226,255,15));
+            p.setPen(QPen(QBrush(sheen),3.4));
+            p.drawRoundedRect(g.adjusted(3,3,-3,-3),r-3,r-3);
+#endif
             break;
         }
     }
@@ -289,8 +381,20 @@ void Segments::paintEvent(QPaintEvent *) {
     const auto squash=response.press()*1.35;
     QRectF lens=current.adjusted(-stretch+squash,squash,stretch-squash,-squash);
     lens.moveLeft(qBound(1.,lens.left(),qMax(1.,width()-lens.width()-1)));
+    QImage behind;
+#ifdef Q_OS_WIN
+    behind=GlassCanvas::underControl(this,lens);
+    if(!behind.isNull()){
+        QPainter track(&behind);
+        track.setRenderHint(QPainter::Antialiasing);
+        track.scale(behind.width()/(lens.width()+24),behind.height()/(lens.height()+24));
+        track.translate(12-lens.x(),12-lens.y());
+        track.setBrush(p.brush());track.setPen(Qt::NoPen);
+        track.drawRoundedRect(QRectF(rect()),radius,radius);
+    }
+#endif
     paintGlass(p,lens,lens.height()*.5,compact?GlassRole::Accent:GlassRole::Selection,
-               {},response.focus(),response.hover(),response.press());
+               behind,response.focus(),response.hover(),response.press());
 }
 
 namespace {

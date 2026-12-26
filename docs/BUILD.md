@@ -49,16 +49,22 @@ python scripts/package.py --qt-root $prefix --engine $engine
 python scripts/installer.py --makensis "$prefix\bin\makensis.exe"
 ```
 
-使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.4.1-windows-x64-setup.exe`。安装程序使用当前用户的开始菜单和卸载登记项。更新前先退出应用，选择原安装目录。
+使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.5.2-windows-x64-setup.exe`。安装程序使用当前用户的开始菜单和卸载登记项。更新前先退出应用，选择原安装目录。
 
 ## 5. 验证交付文件
 
 ```powershell
-python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.4.1-windows-x64
+python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.5.2-windows-x64
 ```
 
 脚本把便携包复制到临时中文路径，限制子进程的 PATH，加入测试程序和 Qt 离屏插件，再生成测试视频。结果及日志保存在控制台显示的目录。使用 `--out` 指定新的空目录。在支持 NVIDIA 和 Intel 硬编的电脑上追加 `--hardware` 可检查 H.264、H.265 以及 NVENC AV1。普通测试无需专用 GPU。完整使用场景和手工验收见 [TESTING.md](TESTING.md)。
 
+## 6. 重建 Windows 发布源码包
+
+v0.5.2 标签对应最初发布的 Mac 版本。请使用同一发布页的 `Orange-Encoder-0.5.2-windows-x64-sources.zip` 或其中 `REVISION.txt` 指向的 Git 提交来重建 Windows 版。在干净的 Git 工作区运行 `python scripts/package-sources.py` 可以归档当前提交。另加 `--upstream --sources <MSYS2 源码包目录> --ffmpeg <FFmpeg 源码包目录>` 可将 [sources.tsv](sources.tsv) 中的上游源码一并校验、归档。
+
+Windows 使用 Qt 6.9 及以上版本的扩展客户区接口，并通过 DWM 设置窗框外观。较早的 Qt 保留标准标题栏。曲面采样在 Qt 的本地画面上完成，无需额外图形驱动或录屏权限。
+
 ## macOS
 
-Apple 芯片版的依赖、构建、签名、DMG 打包和实机测试见 [macOS 构建说明](BUILD-MACOS.md)。Windows 发布包仍可在 [v0.4.1](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.4.1) 下载。上面的文件名使用该标签的版本号，构建其他版本时请按 CMake 中的版本号替换。
+Apple 芯片版的依赖、构建、签名、DMG 打包和实机测试见 [macOS 构建说明](BUILD-MACOS.md)。

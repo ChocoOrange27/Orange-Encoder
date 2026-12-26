@@ -3,6 +3,10 @@
 #include "preview.h"
 #include "glass.h"
 #include <utility>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <shlobj.h>
+#endif
 
 namespace oe {
 namespace {
@@ -39,10 +43,35 @@ int matchingPreset(const Options &o){
 QWidget *widget(const QString &name){
     auto *w=new QFrame;w->setObjectName(name);return w;
 }
+#ifdef Q_OS_WIN
+// Reflow in place: resizing must not rebuild a queue or steal focus from a
+// live preset menu. Keep the icon buttons' accessible names and tooltips.
+class VersionRow final : public QFrame {
+public:
+    VersionRow(){setObjectName("version");}
+    QLabel *poster=nullptr;
+    QComboBox *preset=nullptr;
+    QPushButton *extra=nullptr;
+    QPushButton *reveal=nullptr;
+protected:
+    void resizeEvent(QResizeEvent *e) override {
+        QFrame::resizeEvent(e);
+        const bool narrow=width()<600;
+        layout()->setSpacing(narrow?4:6);
+        if(poster){
+            poster->setScaledContents(narrow);
+            poster->setFixedSize(narrow?QSize(70,44):QSize(94,58));
+        }
+        if(preset)preset->setFixedWidth(narrow?126:142);
+        if(extra)extra->setText(narrow?"":"版本");
+        if(reveal)reveal->setText(narrow?"":"打开目录");
+    }
+};
+#endif
 class Header final : public QFrame {
 protected:
     void mousePressEvent(QMouseEvent *event) override {
-#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+#if (defined(Q_OS_MACOS) || defined(Q_OS_WIN)) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
         // Buttons handle their own presses. Drag from the unused title area.
         if(event->button()==Qt::LeftButton&&(window()->windowFlags()&Qt::ExpandedClientAreaHint)
             &&window()->windowHandle()->startSystemMove())return;
@@ -202,6 +231,9 @@ void MainWindow::setup(){
         bar->setContentsMargins(75,5,1,10);
         move(screen()->availableGeometry().center()-rect().center());
     }
+#elif defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+    if(windowFlags()&Qt::ExpandedClientAreaHint)
+        bar->setContentsMargins(7,10,150,10);
 #endif
     auto *logo=text("");logo->setPixmap(brandIcon().pixmap(30));
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
@@ -313,6 +345,10 @@ void MainWindow::setup(){
     windows->addAction("最小化",QKeySequence(Qt::CTRL|Qt::Key_M),this,&QWidget::showMinimized);
 #else
     auto *shortcut=new QShortcut(QKeySequence::Open,this);connect(shortcut,&QShortcut::activated,this,&MainWindow::chooseFiles);
+#ifdef Q_OS_WIN
+    new QShortcut(QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O),this,[this,dir]{if(!encoding)dir->click();});
+    new QShortcut(QKeySequence(Qt::CTRL|Qt::Key_W),this,[this]{close();});
+#endif
 #endif
     auto *esc=new QShortcut(QKeySequence(Qt::Key_Escape),this);connect(esc,&QShortcut::activated,this,[this]{if(!encoding)selectPanel(0);});
 }
@@ -494,6 +530,14 @@ QString MainWindow::outputDir(const Clip &c) const{
 void MainWindow::reveal(const QString &path){
 #ifdef Q_OS_MACOS
     if(QFileInfo::exists(path)&&QProcess::startDetached("/usr/bin/open",{"-R",path}))return;
+#elif defined(Q_OS_WIN)
+    const auto native=QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()).toStdWString();
+    PIDLIST_ABSOLUTE item=nullptr;
+    if(SUCCEEDED(SHParseDisplayName(native.c_str(),nullptr,&item,0,nullptr))){
+        const HRESULT result=SHOpenFolderAndSelectItems(item,0,nullptr,0);
+        CoTaskMemFree(item);
+        if(SUCCEEDED(result))return;
+    }
 #endif
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
@@ -562,7 +606,11 @@ void MainWindow::updateSummary(){
 QWidget *MainWindow::versionLine(int i,int j){
     const auto &v=clips[i].versions[j];
     const int id=v.id;
+#ifdef Q_OS_WIN
+    auto *wrap=new VersionRow;
+#else
     auto *wrap=widget("version");
+#endif
     wrap->setProperty("selected",id==selected);
     auto *line=new QHBoxLayout(wrap);
     line->setContentsMargins(11,11,8,11);line->setSpacing(6);
@@ -570,6 +618,9 @@ QWidget *MainWindow::versionLine(int i,int j){
     const auto &m=c.media;
     if(!j){
         auto *image=text("","poster");image->setFixedSize(94,58);image->setAlignment(Qt::AlignCenter);
+#ifdef Q_OS_WIN
+        wrap->poster=image;
+#endif
         image->setPixmap(c.poster.isNull()?symbol("film").pixmap(26):c.poster);line->addWidget(image);
         line->addSpacing(3);
         auto *details=new QVBoxLayout;details->setSpacing(4);
@@ -602,6 +653,9 @@ QWidget *MainWindow::versionLine(int i,int j){
         if(!idx){options->addItem(planLabel(v.options));idx=options->count()-1;}
         options->setCurrentIndex(v.linked?0:idx);
         options->setFixedWidth(142);
+#ifdef Q_OS_WIN
+        wrap->preset=options;
+#endif
         connect(options,&QComboBox::activated,this,[this,id](int row){
             if(row>presets().size())return;
             setOptions(id,row?fromPreset(row-1):batch,!row);
@@ -628,6 +682,13 @@ QWidget *MainWindow::versionLine(int i,int j){
         }
     });
     line->addWidget(action);renderStatus(v);
+#ifdef Q_OS_WIN
+    if(!encoding&&v.state==State::Done){
+        wrap->reveal=action;
+        action->setAccessibleName("打开目录");
+        setGlyph(action,"folder");
+    }
+#endif
     if(!encoding){
         auto *edit=button("","tool","sliders");
         edit->setCheckable(true);edit->setChecked(id==selected);
@@ -637,6 +698,10 @@ QWidget *MainWindow::versionLine(int i,int j){
         line->addWidget(edit);
         if(j==0){
             auto *extra=button("版本","small","plus");extra->setToolTip("为这段视频再添加一个输出版本");
+#ifdef Q_OS_WIN
+            wrap->extra=extra;
+            extra->setAccessibleName("版本");
+#endif
             connect(extra,&QPushButton::clicked,this,[this,i]{addVersion(i);});line->addWidget(extra);
             auto *remove=button("","tool","close");remove->setToolTip("移出队列");remove->setAccessibleName("移除 "+fileLabel(m.path));
             connect(remove,&QPushButton::clicked,this,[this,i]{removeClip(i);});line->addWidget(remove);
@@ -677,6 +742,9 @@ void MainWindow::renderStatus(const Version &item){
     setLabel(message,info,role);
     if(v->state==State::Done)message->setToolTip(info+"\n"+QDir::toNativeSeparators(v->path)+"\n"+v->details);
     action->setText(label);action->setVisible(!label.isEmpty());
+#ifdef Q_OS_WIN
+    if(v->state==State::Done&&!encoding&&action->parentWidget()->width()<600)action->setText({});
+#endif
     action->setToolTip(QDir::toNativeSeparators(v->path));
 }
 QWidget *MainWindow::clipCard(int i){

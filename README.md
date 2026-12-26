@@ -5,13 +5,17 @@
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.5.2 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/Orange-Encoder-0.5.2-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」 |
-| Windows x64 | [v0.4.1 安装版及便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.4.1) | 选择 `setup.exe` 安装，或完整解压 ZIP 运行 |
+| Windows x64 | [v0.5.2 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/Orange-Encoder-0.5.2-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.2/Orange-Encoder-0.5.2-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。建议从对应发布页下载并核对 `SHA256SUMS.txt`。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
+Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。请从[发布页](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.2)下载并核对校验文件，Windows 使用 `SHA256SUMS-windows.txt`，Mac 使用 `SHA256SUMS.txt`。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
 ![Orange Encoder 在 macOS 27 上的深色启动界面](docs/macos-welcome.png)
 
 首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。
+
+![Windows 版长队列与悬浮底栏](docs/windows-scroll.png)
+
+Windows 版把山水背景延伸到标题栏，保留系统窗口按钮。Qt 根据玻璃边缘的曲率计算折射，设置面板柔化远景，底栏透出滚过的缩略图色彩。高光随指针移动，按钮按下时收缩，松开后回弹。可以在 Windows「辅助功能 → 视觉效果」中分别关闭透明效果和动画效果。
 
 在 macOS 26 及以上，输出设置使用系统常规玻璃，底部操作栏使用更通透的玻璃。滚动长队列时，经过底栏下方的缩略图会透出柔和的色彩。拖动画质滑块时，镜片会折射下方的刻度，松手后吸附到最近一档。切换编码模式和打开菜单时也有相应的过渡。
 
@@ -22,9 +26,10 @@ Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。
 ## 快速上手
 
 1. **Mac** 从「应用程序」启动。**Windows** 安装版默认装到当前用户的 `%LOCALAPPDATA%\Programs\Orange Encoder`，可以从开始菜单启动，在 Windows 的「已安装的应用」中卸载。便携版请完整解压后运行 `OrangeEncoder.exe`，保留 `engine`、`plugins` 和 DLL 的相对位置。GitHub 的源码压缩包需要先构建，见 [Mac](docs/BUILD-MACOS.md) 或 [Windows](docs/BUILD.md) 说明。
-2. 拖入视频或文件夹，也可以按 `⌘O`（Mac）或 `Ctrl+O`（Windows）添加视频。在 Mac 上还可用 `⇧⌘O` 添加文件夹，或从访达的「打开方式」菜单导入视频。文件夹只扫描当前层。选择默认的「通用分享」即可导出 MP4。
+2. 拖入视频或文件夹，也可以按 `⌘O`（Mac）或 `Ctrl+O`（Windows）添加视频。添加文件夹用 `⇧⌘O` 或 `Ctrl+Shift+O`，只扫描当前层。Mac 还可从访达的「打开方式」菜单导入视频。选择默认的「通用分享」即可导出 MP4。
 3. 在右侧拖动画质滑杆，向左缩小文件，向右保留更多细节。要限制体积时，点「目标大小」并填入**每个文件**的目标 MB 数，再点「开始转码」。
 4. 默认保存到原文件夹，可在底部统一更改输出位置。导出先写入临时目录，检查编码、轨道数、位深和时长后再保存。同名输出会自动编号。
+5. 完成后点「打开目录」定位生成的文件。Windows 窄窗口会将这个操作显示为文件夹图标。按 `Ctrl+W` 关闭窗口，转码过程中会先询问是否停止。
 
 ## 挑选画质
 
