@@ -36,7 +36,8 @@ int live(){
 #ifdef Q_OS_WIN
 // Use the production discovery, signature, streaming and commit paths. Do not
 // launch installers or overwrite a previous run's verification evidence.
-int liveWindows(const QString &from,const QString &expected,const QDir &out){
+int liveWindows(const QString &from,const QString &expected,const QDir &out,const QString &kind){
+    REQUIRE(kind.isEmpty()||kind=="setup"||kind=="portable");
     // An explicit proxy for a test network affects this process only. TLS
     // validation, the production redirect allowlist and signatures still apply.
     const QUrl proxy(qEnvironmentVariable("ORANGE_TEST_PROXY"));
@@ -48,7 +49,7 @@ int liveWindows(const QString &from,const QString &expected,const QDir &out){
     REQUIRE(!from.isEmpty()&&!expected.isEmpty()&&QDir().mkpath(out.absolutePath()));
     qInfo()<<"TLS backend:"<<QSslSocket::activeBackend();
     UpdateClient client;
-    UpdatePackage package=UpdatePackage::WindowsSetup;
+    UpdatePackage package=kind=="portable"?UpdatePackage::WindowsPortable:UpdatePackage::WindowsSetup;
     Release release;
     bool checkingCurrent=false;
     QString path;
@@ -60,7 +61,7 @@ int liveWindows(const QString &from,const QString &expected,const QDir &out){
                 QCoreApplication::exit(1);return;
             }
             qInfo()<<"No further update for"<<expected;
-            if(package==UpdatePackage::WindowsPortable){
+            if(!kind.isEmpty()||package==UpdatePackage::WindowsPortable){
                 QCoreApplication::exit(0);return;
             }
             package=UpdatePackage::WindowsPortable;
@@ -108,11 +109,11 @@ int main(int argc,char **argv){
     const auto args=app.arguments();
     if(args.size()==2&&args.at(1)=="--live")return live();
 #ifdef Q_OS_WIN
-    if(args.size()==5&&args.at(1)=="--live-windows")
-        return liveWindows(args.at(2),args.at(3),QDir(args.at(4)));
+    if((args.size()==5||args.size()==6)&&args.at(1)=="--live-windows")
+        return liveWindows(args.at(2),args.at(3),QDir(args.at(4)),args.value(5));
 #endif
     if(args.size()!=1){
-        qCritical()<<"usage: orange_update_tests [--live | --live-windows FROM EXPECTED OUT_DIR]";
+        qCritical()<<"usage: orange_update_tests [--live | --live-windows FROM EXPECTED OUT_DIR [setup|portable]]";
         return 2;
     }
     const QString mac="macos-arm64.dmg";

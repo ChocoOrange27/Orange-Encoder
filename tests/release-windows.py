@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +17,32 @@ spec.loader.exec_module(release)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_failed_portable_transfer_does_not_repeat_setup(self):
+        (release.ROOT / ".work").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=release.ROOT / ".work") as tmp:
+            trial = Path(tmp)
+            out = trial / "original"
+            out.mkdir()
+            calls = []
+
+            def fake(*cmd, **kwargs):
+                if cmd[0] == "gh":
+                    folder, name = Path(cmd[cmd.index("--dir")+1]), cmd[-1]
+                else:
+                    folder = cmd[-2]
+                    name = {"setup": release.SETUP, "portable": release.ZIP}[cmd[-1]]
+                calls.append(name)
+                if name == release.ZIP and calls.count(name) == 1:
+                    raise subprocess.CalledProcessError(1, cmd)
+                (folder / name).write_bytes((out / name).read_bytes())
+
+            with patch.object(release, "OUT", out), patch.object(release, "run", fake), patch.object(release.time, "sleep"):
+                for name in release.FILES + [release.SUMS]:
+                    (out / name).write_bytes(name.encode())
+                    release.fetch_asset("client", name, trial)
+                    self.assertEqual((trial / name).read_bytes(), name.encode())
+            self.assertEqual(calls, [release.SETUP, release.ZIP, *release.FILES[1:], release.SUMS])
+
     def test_create_uses_response_even_when_list_is_stale(self):
         draft = {"id": 30, "tag_name": release.TAG, "draft": True}
         with patch.object(release, "current") as lookup, patch.object(

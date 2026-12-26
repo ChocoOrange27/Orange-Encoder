@@ -257,6 +257,32 @@ def publish(commit):
     require(read("git", "rev-parse", "refs/tags/" + TAG) == commit, "Local tag mismatch")
 
 
+def fetch_asset(client, name, trial):
+    # A slow setup download can outlive GitHub's idle HTTP/2 connection.
+    # Give each package a fresh client, time budget and independent retries.
+    kind = {SETUP: "setup", ZIP: "portable"}.get(name)
+    for attempt in range(4):
+        folder = trial / f"attempt-{attempt}"
+        folder.mkdir(exist_ok=True)
+        try:
+            if kind:
+                run(client, "--live-windows", "0.0.0", VERSION, folder, kind, env=isolated(), timeout=1230)
+            else:
+                env = dict(os.environ)
+                if env.get("ORANGE_TEST_PROXY"):
+                    env["HTTPS_PROXY"] = env["ORANGE_TEST_PROXY"]
+                run("gh", "release", "download", TAG, "--repo", REPO, "--dir", folder,
+                    "--pattern", name, env=env, timeout=300)
+            downloaded = folder / name
+            require(sha(downloaded) == sha(OUT / name), f"Unexpected downloaded content: {name}")
+            downloaded.rename(trial / name)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == 3:
+                raise
+            time.sleep(10 * (attempt+1))
+
+
 def verify_online(commit, trial):
     release = api("releases/tags/" + TAG)
     require(not release["draft"] and not release["prerelease"]
@@ -267,24 +293,11 @@ def verify_online(commit, trial):
     app = shutil.copytree(OUT / BUNDLE, trial / "app")
     client = shutil.copy2(BUILD / "orange_update_tests.exe", app)
     verifier = shutil.copy2(BUILD / "orange_signature_tests.exe", app)
-    download_env = dict(os.environ)
-    if os.environ.get("ORANGE_TEST_PROXY"):
-        download_env["HTTPS_PROXY"] = os.environ["ORANGE_TEST_PROXY"]
-    for i in range(4):
-        dest = trial / str(i)
-        try:
-            run(client, "--live-windows", "0.0.0", VERSION, dest, env=isolated(), timeout=1230)
-            run("gh", "release", "download", TAG, "--repo", REPO, "--dir", dest,
-                "--pattern", SETUP + ".sig", "--pattern", ZIP + ".sig", "--pattern", SUMS,
-                "--pattern", SOURCE, env=download_env, timeout=300)
-            break
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            if i == 3:
-                raise
-            time.sleep(10 * (i+1))
-    require(manifest(dest) == (dest / SUMS).read_bytes() == (OUT / SUMS).read_bytes(),
+    for name in FILES + [SUMS]:
+        fetch_asset(client, name, trial)
+    require(manifest(trial) == (trial / SUMS).read_bytes() == (OUT / SUMS).read_bytes(),
             "Unexpected downloaded content")
-    run(verifier, dest / SETUP, dest / ZIP, env=isolated())
+    run(verifier, trial / SETUP, trial / ZIP, env=isolated())
     print("Verified all six downloads for", TAG, flush=True)
 
 
