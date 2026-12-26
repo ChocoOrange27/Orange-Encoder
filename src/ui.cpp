@@ -5,8 +5,8 @@
 
 namespace oe {
 namespace {
-// Catch the pointer along the top rim of the larger controls. Only the
-// hovered button repaints, and nothing runs after the pointer stops moving.
+// Keep the native Qt button label and interaction on top of the same lens
+// used by the segmented controls. Reflections only move on pointer events.
 class GlassButton final : public QPushButton {
 public:
     GlassButton(const QString &label,QWidget *parent):QPushButton(label,parent){
@@ -14,27 +14,50 @@ public:
     }
 protected:
     bool event(QEvent *e) override {
-        if(e->type()==QEvent::HoverMove||e->type()==QEvent::HoverEnter){
-            glint=static_cast<QHoverEvent*>(e)->position().x();
+        if(e->type()==QEvent::HoverEnter)followPointer=!reduceGlassMotion();
+        if(e->type()==QEvent::HoverEnter||(e->type()==QEvent::HoverMove&&followPointer)){
+            glint=followPointer?static_cast<QHoverEvent*>(e)->position():QPointF(rect().center());
             update();
         }else if(e->type()==QEvent::HoverLeave){
-            glint=-1;update();
+            glint={-1,-1};update();
         }
         return QPushButton::event(e);
     }
     void paintEvent(QPaintEvent *e) override {
+        if(isEnabled()){
+            QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+            const bool amber=objectName()=="primary";
+            const qreal inset=isDown()?1.75:1.;
+            const auto r=QRectF(rect()).adjusted(inset,inset,-inset,-2);
+            const qreal radius=qMin(r.width(),r.height())*.5;
+            drawLens(p,r,radius,amber);
+            if(isDown()){
+                p.setPen(Qt::NoPen);p.setBrush(QColor(14,10,21,34));
+                p.drawRoundedRect(r,radius,radius);
+            }else if(glint.x()>=0){
+                // The bright part stays at the rim, clear of the label.
+                const qreal x=qBound(r.left()+radius,glint.x(),r.right()-radius);
+                const qreal y=r.top()-3+glint.y()*.1;
+                QRadialGradient reflection(x,y,r.height()*1.16);
+                reflection.setColorAt(0,QColor(255,255,255,176));
+                reflection.setColorAt(1,QColor(255,255,255,0));
+                p.setPen(QPen(QBrush(reflection),1.1));
+                reflection.setColorAt(0,QColor(255,255,255,57));
+                reflection.setColorAt(.5,QColor(255,255,255,9));
+                p.setBrush(reflection);
+                p.drawRoundedRect(r,radius,radius);
+            }
+            if(hasFocus()){
+                p.setPen(QPen(amber?QColor("#803409"):palette().color(QPalette::Highlight),1.25));
+                p.setBrush(Qt::NoBrush);
+                p.drawRoundedRect(r.adjusted(1,1,-1,-1),radius-1,radius-1);
+            }
+        }
         QPushButton::paintEvent(e);
-        if(glint<0||!isEnabled()||isDown())return;
-        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        const qreal h=height()*.5;
-        QRadialGradient reflection(glint,-h*1.2,h*2.4);
-        reflection.setColorAt(0,QColor(255,255,255,168));
-        reflection.setColorAt(1,QColor(255,255,255,0));
-        p.setBrush(reflection);p.setPen(QPen(QBrush(reflection),1.4));
-        p.drawRoundedRect(QRectF(rect()).adjusted(.75,.75,-.75,-.75),h,h);
     }
 private:
-    qreal glint=-1;
+    QPointF glint{-1,-1};
+    bool followPointer=true;
 };
 
 class SectionButton final : public QPushButton {
@@ -220,8 +243,8 @@ void setDarkMode(bool dark){
 #endif
     const QColor ink(dark?"#f5f6fa":"#1d2435");
     const QColor base(dark?"#20232e":"#fafbff");
-    const QColor muted(dark?"#aeb5c7":"#566076");
-    const QColor accent(dark?"#ffab64":"#aa4007");
+    const QColor muted(dark?"#c6cddd":"#4b556c");
+    const QColor accent(dark?"#ffbc7f":"#9d3904");
     QPalette pal;
     for(auto role:{QPalette::Window,QPalette::Base,QPalette::Button,QPalette::ToolTipBase})pal.setColor(role,base);
     for(auto role:{QPalette::WindowText,QPalette::ButtonText,QPalette::Text,QPalette::ToolTipText}){
@@ -239,7 +262,7 @@ QDialog,QMessageBox {background:@base;}
 QMainWindow,QFrame#header,QFrame#panel,QFrame#footer,QFrame#queue,QStackedWidget,QScrollArea,
 QScrollArea > QWidget > QWidget,QWidget#panelBody {background:transparent;border:0;}
 QFrame#rule {background:@line;border:none;}
-QFrame#card {background:@row;border-radius:14px;border:1px solid @line;}
+QFrame#card {background:@card;border-radius:14px;border:1px solid @line;}
 QFrame#version {border:none;background:transparent;border-radius:13px;}
 QFrame#version[selected="true"] {background:@tint;border:1px solid @focus;}
 QFrame#drop {background:transparent;border:1px solid transparent;border-radius:15px;}
@@ -270,13 +293,9 @@ QPushButton:hover {background:@hover;border-color:@highlight;}
 QPushButton:pressed {background:@line;}
 QPushButton:focus {border-color:@focus;}
 QPushButton#primary,QPushButton#secondary {font-size:14px;min-height:20px;padding:10px 20px;border-radius:21px;}
-QPushButton#primary {background:qlineargradient(x1:0,y1:0,x2:0.23,y2:1,stop:0 #ffbe77,
-    stop:0.36 #ff9a44,stop:0.87 #ff7b25,stop:1 #ff9141);border:1px solid #ffac60;
-    border-top-color:#ffdcaa;color:#321603;font-weight:650;}
-QPushButton#primary:hover {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffd698,
-    stop:0.52 #ffad58,stop:1 #ff8d33);border-color:#ffda98;}
-QPushButton#primary:pressed {background:#f87b26;border-color:#ff9242;}
-QPushButton#primary:focus:!hover {border-color:#ffe2b4;}
+QPushButton#primary {color:#321603;font-weight:650;}
+QPushButton#plain:enabled,QPushButton#primary:enabled,QPushButton#secondary:enabled {
+    background:transparent;border:1px solid transparent;}
 QPushButton#ghost,QPushButton#link,QPushButton#small,QPushButton#tool {
     border:1px solid transparent;border-radius:13px;background:transparent;padding:5px 7px;color:@muted;}
 QPushButton#small {font-size:12px;padding:5px 4px;}
@@ -299,8 +318,9 @@ QPushButton#section:hover {color:@accent;background:@field;}
 QPushButton#step {padding:0;min-height:0;min-width:0;font-weight:600;font-size:15px;color:@ink;background:@hover;border:0;border-radius:8px;}
 QPushButton#step:hover,QPushButton#step:focus {background:@tint;color:@accent;}
 QPushButton#step:pressed {background:@edge;}
-QComboBox,QSpinBox,QDoubleSpinBox {border:1px solid @edge;background:@field;border-radius:10px;
-    min-height:24px;padding:5px 8px;color:@ink;}
+QComboBox,QSpinBox,QDoubleSpinBox {border:1px solid @edge;border-top-color:@gleam;
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @hover,stop:0.35 @field,stop:0.8 @field,stop:1 @hover);
+    border-radius:10px;min-height:24px;padding:5px 8px;color:@ink;}
 QComboBox#preset {min-height:28px;font-weight:550;padding-left:12px;border-radius:12px;}
 QComboBox#inline {background:transparent;border:1px solid transparent;min-height:20px;
     padding:2px 4px;font-weight:600;color:@ink;border-radius:8px;}
@@ -331,10 +351,12 @@ QToolTip {padding:5px;color:@ink;background:@base;border:1px solid @edge;}
         {"@faint","#9499a8","#737a88"},{"@green","#64e5bc","#00654d"},{"@red","#ff998f","#a4201a"},
         {"@focus","#ffad65","#c45410"},
         {"@row","rgba(247,248,255,11)","rgba(255,255,255,118)"},
+        {"@card","rgba(28,30,50,101)","rgba(255,255,255,133)"},
         {"@field","rgba(244,246,255,17)","rgba(255,255,255,167)"},
         {"@hover","rgba(244,246,255,27)","rgba(255,255,255,225)"},
         {"@line","rgba(220,226,255,23)","rgba(52,62,92,25)"},
         {"@edge","rgba(231,237,255,41)","rgba(52,62,92,39)"},
+        {"@gleam","rgba(247,251,255,82)","rgba(255,255,255,228)"},
         {"@highlight","rgba(244,249,255,77)","rgba(52,62,92,65)"},
         {"@tint","rgba(255,133,47,34)","rgba(255,143,55,40)"},
         {"@warmline","rgba(255,171,92,46)","rgba(212,86,21,33)"}

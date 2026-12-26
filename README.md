@@ -4,16 +4,18 @@
 
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
-| macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.5.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.0/Orange-Encoder-0.5.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」 |
+| macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.5.1 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.1/Orange-Encoder-0.5.1-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」 |
 | Windows x64 | [v0.4.1 安装版及便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.4.1) | 选择 `setup.exe` 安装，或完整解压 ZIP 运行 |
 
 Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。建议从对应发布页下载并核对 `SHA256SUMS.txt`。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
-![拖动画质滑杆时实时预估各段视频的输出大小和节省比例](docs/preview.png)
+![Orange Encoder 在 macOS 27 上的深色启动界面](docs/macos-welcome.png)
 
-首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。玻璃面板的背景由程序在本地绘制，不会读取桌面画面。
+首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。
 
-[Mac 版队列](docs/macos.png) · [查看启动界面](docs/welcome.png) · [查看浅色模式](docs/light.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
+Mac 版在 macOS 26 及以上使用系统液态玻璃，队列、输出设置和底栏会折射窗口内的彩色背景。macOS 27 上还启用了系统的交互反馈。背景由应用本地绘制，无需录屏权限。启用「降低透明度」后面板改用实色，启用「减弱动态效果」后关闭滑动动画和跟随指针的面板高光。较早的系统使用应用绘制的玻璃效果。
+
+[Mac 深色队列](docs/macos.png) · [Mac 浅色队列](docs/macos-light.png) · [Windows 启动界面](docs/welcome.png) · [Windows 浅色模式](docs/light.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
 
 ## 快速上手
 
@@ -27,6 +29,8 @@ Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。
 「按画质」从左到右分为**强力压缩、节省空间、均衡、清晰、保留细节**五档。默认使用均衡。切换 H.264、H.265、VP9 和 AV1 时，软件会为每种编码器匹配该档位的参数。需要精确控制时，在「专业参数」里输入 1–51 的质量系数，数值越小通常越清晰。
 
 ### 实时估算体积
+
+![拖动画质滑杆时实时预估各段视频的输出大小和节省比例](docs/preview.png)
 
 拖动画质滑杆时，队列会逐项显示预计大小与节省或增大的百分比。松手后，滑杆下方仍会显示原始大小、预计大小、占原片比例和参考范围。比如 100 MB 变成 60 MB，绿色横条会占满六成，界面会显示「占原片 60%」和「节省 40%」。当输出预计比原片大，橙色部分表示增加的体积。悬停在估算数字上可查看原始大小与预计大小的比值。
 

@@ -128,19 +128,27 @@ def make_dmg(app, build, version):
         "icon_locations": {app.name: (133, 128), "Applications": (407, 128)},
         "icon_size": 108, "text_size": 13,
     })
+    verify_dmg(image, app)
+
+
+def verify_dmg(image, app):
     run("hdiutil", "verify", image)
     # Verify a real installation. Finder metadata added after signing can break
     # strict validation while the original staging directory still passes.
     with tempfile.TemporaryDirectory(prefix="orange-install-") as tmp:
-        mount = Path(tmp) / "volume"
         installed = Path(tmp) / app.name
-        run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+        # Let Disk Arbitration choose a mount point. A TMPDIR on an external
+        # drive may allow writes but disallow mounting another volume there.
+        attached = subprocess.check_output(["hdiutil", "attach", "-readonly", "-nobrowse", "-plist", image])
+        entities = plistlib.loads(attached)["system-entities"]
+        device = next(item["dev-entry"] for item in entities if "dev-entry" in item)
         try:
+            mount = next(Path(item["mount-point"]) for item in entities if "mount-point" in item)
             if (mount / "Applications").readlink() != Path("/Applications"):
                 raise RuntimeError("Invalid Applications link in disk image")
             run("ditto", mount / app.name, installed)
         finally:
-            run("hdiutil", "detach", mount)
+            run("hdiutil", "detach", device)
         run("codesign", "--verify", "--deep", "--strict", installed)
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     (image.parent / "SHA256SUMS.txt").write_text(f"{digest}  {image.name}\n", encoding="ascii")

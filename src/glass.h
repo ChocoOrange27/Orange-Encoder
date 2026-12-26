@@ -3,20 +3,30 @@
 #include <QtWidgets>
 
 namespace oe {
-// The glass samples only our own background. No screen capture, native blur,
-// shader runtime or periodic refresh is needed.
+bool reduceGlassMotion();
+// The artwork is generated locally. Only the material between it and the Qt
+// controls differs between AppKit and the portable renderer.
 class GlassCanvas final : public QWidget {
 public:
+    explicit GlassCanvas(QWidget *parent);
     void frost(QWidget *pane);
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 private:
-    QPixmap render() const;
+    QPixmap render(bool native) const;
+#ifdef Q_OS_MACOS
+    void prepareGlass();
+    bool syncGlass(qreal radius);
+#endif
     QList<QPointer<QWidget>> panes;
+    QImage art;
     QPixmap cache;
+    QSize cachedSize;
     qreal screenScale=0;
-    bool wasDark=false;
+    bool wasDark=false,nativeActive=false,opaque=false;
+    QPointF pointer;
+    QPointer<QWidget> hovered;
 };
 
 class Segments final : public QFrame {

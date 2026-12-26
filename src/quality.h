@@ -2,6 +2,7 @@
 #pragma once
 #include "encode.h"
 #include <QSlider>
+#include <QVariantAnimation>
 
 namespace oe {
 int qualityAt(const QString &codec, int step);
@@ -22,5 +23,6 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
 private:
     int stepAt(double x) const;
+    QVariantAnimation motion;
 };
 } // namespace oe

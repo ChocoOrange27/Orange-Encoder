@@ -1,10 +1,12 @@
 # 在 Apple 芯片 Mac 上构建 Orange Encoder
 
-发布包面向 macOS 14.4 及以上的 arm64 机器，最低版本与 Qt 6.12.1 的官方框架一致。最终用户只需下载 [DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.0)。下文用于从源码构建，命令均在仓库根目录运行。
+发布包面向 macOS 14.4 及以上的 arm64 机器，最低版本与 Qt 6.12.1 的官方框架一致。最终用户只需下载 [DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.1)。下文用于从源码构建，命令均在仓库根目录运行。
 
 ## 准备环境
 
 需要 Xcode Command Line Tools（包含 Clang 和 Swift）、Python 3.9 及以上。可用 `xcode-select --install` 安装命令行工具。以下命令将其他依赖放在项目内。首次获取依赖需要网络。
+
+发布版使用 macOS 27.2 SDK。AppKit 玻璃层由 Objective-C++ 实现，编译时有 macOS 26 SDK 即可启用原生材质。macOS 27 SDK 增加了交互反馈接口。运行时按系统版本选择可用功能，部署目标仍为 14.4。旧 SDK 或离屏插件会使用 Qt 绘制的背景。
 
 ```bash
 python3 -m venv .tools/venv
@@ -46,5 +48,7 @@ python scripts/smoke.py --app "dist/Orange Encoder.app" --hardware --cocoa
 ```
 
 测试程序先校验应用副本的签名，再向副本添加测试程序，使用仅含系统路径的 PATH 生成测试片、转码、校验并完整解码。通过临时故障模拟分别检查自动回退与手动指定设备的行为。测试会输出临时目录位置，保留日志、样片和界面截图。省略 `--cocoa` 可改用离屏插件。硬件测试需要能使用 VideoToolbox 的本地会话。
+
+`--cocoa` 会在深色、浅色和紧凑窗口下检查原生玻璃层。常规测试截图来自 Qt 离屏绘制，只能用于检查布局和备用材质。检查实际折射时请观察 macOS 合成后的窗口。
 
 发布前另将 DMG 挂载为只读，把应用拖到临时目录，验证 `codesign --verify --deep --strict`、启动、从访达打开视频和退出。测试记录见 [TESTING.md](TESTING.md)。

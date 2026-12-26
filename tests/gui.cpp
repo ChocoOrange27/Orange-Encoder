@@ -2,6 +2,10 @@
 #include "mainwindow.h"
 #include <functional>
 
+#ifdef Q_OS_MACOS
+bool checkMacGlass(QWidget *window,bool dark);
+#endif
+
 #define REQUIRE(expr) do {if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr; cap("failure");return 1;}}while(false)
 int main(int argc,char **argv) {
 #ifdef Q_OS_MACOS
@@ -106,12 +110,18 @@ int main(int argc,char **argv) {
 #endif
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
+#ifdef Q_OS_MACOS
+    REQUIRE(checkMacGlass(&window,true));
+#endif
     REQUIRE(oe::darkMode()&&button("深色模式")&&button("浅色模式"));
     button("浅色模式")->click();
     REQUIRE(!oe::darkMode()&&button("浅色模式")->isChecked());
     REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
              .value("dark",true).toBool());
     idle();cap("empty-light");
+#ifdef Q_OS_MACOS
+    REQUIRE(checkMacGlass(&window,false));
+#endif
     auto *preset=combo("整批预设");
     REQUIRE(preset&&preset->count()==7&&preset->currentIndex()==0);
     preset->showPopup();idle();
@@ -142,6 +152,9 @@ int main(int argc,char **argv) {
     REQUIRE(oe::darkMode()&&button("深色模式")->isChecked());
     REQUIRE(button("深色模式")->parentWidget()->width()<100);
     window.resize(910,570);cap("empty-compact");
+#ifdef Q_OS_MACOS
+    REQUIRE(checkMacGlass(&window,true));
+#endif
     REQUIRE(window.size()==QSize(910,570));
     window.resize(1120,738);
     REQUIRE(!estimate->isVisible());

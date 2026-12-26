@@ -92,16 +92,23 @@ public:
         const bool checked=index.row()==box->currentIndex();
         const bool active=o.state.testFlag(QStyle::State_Selected);
         const auto r=o.rect.adjusted(0,1,0,-1);
-        const auto accent=tone("#ffac68","#b94805");
+        const auto accent=tone("#ffbe83","#a23b00");
         if(checked||active){
-            p->setPen(Qt::NoPen);
+            const bool dark=darkMode();
+            const auto surface=QRectF(r).adjusted(.5,.5,-.5,-.5);
+            QLinearGradient g(surface.topLeft(),surface.bottomRight());
             if(checked){
-                QLinearGradient g(r.topLeft(),r.topRight());
-                g.setColorAt(0,tone("#543522","#ffe5cc"));
-                g.setColorAt(1,tone("#42302a","#fff1e3"));
-                p->setBrush(g);
-            }else p->setBrush(tone("#363b4a","#e9edf5"));
-            p->drawRoundedRect(r,10,10);
+                g.setColorAt(0,dark?QColor(255,128,37,55):QColor(255,143,50,62));
+                g.setColorAt(1,dark?QColor(255,148,71,22):QColor(255,174,72,27));
+            }else{
+                g.setColorAt(0,dark?QColor(230,239,255,35):QColor(80,103,144,29));
+                g.setColorAt(1,dark?QColor(213,224,255,19):QColor(85,119,169,15));
+            }
+            QLinearGradient edge(surface.topLeft(),surface.bottomLeft());
+            edge.setColorAt(0,QColor(255,255,255,dark?57:221));
+            edge.setColorAt(1,QColor(255,255,255,0));
+            p->setBrush(g);p->setPen(QPen(QBrush(edge),.8));
+            p->drawRoundedRect(surface,10,10);
         }
         const auto data=index.data(presetRole).toStringList();
         if(!index.flags().testFlag(Qt::ItemIsEnabled))p->setOpacity(.48);
@@ -128,19 +135,28 @@ private:
 
 void paintMenu(QWidget *menu){
     QPainter p(menu);p.setRenderHint(QPainter::Antialiasing);
+    const bool dark=darkMode();
     auto edge=QRectF(menu->rect()).adjusted(shadow+.5,shadow+.5,-shadow-.5,-shadow-.5);
     p.setCompositionMode(QPainter::CompositionMode_Source);p.fillRect(menu->rect(),Qt::transparent);
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     p.setPen(Qt::NoPen);
     for(int i=shadow-2;i>0;--i){
-        p.setBrush(QColor(9,13,31,(darkMode()?3:1)*(10-i)));
+        p.setBrush(QColor(9,13,31,(dark?3:1)*(10-i)));
         p.drawRoundedRect(edge.adjusted(-i,2-i,i,2+i),15+i,15+i);
     }
+    // The popup is a separate window. Keep the centre dense enough to mask
+    // labels under the menu while letting some colour through at its edges.
     QLinearGradient glass(edge.topLeft(),edge.bottomRight());
-    glass.setColorAt(0,tone("#2a2d3b","#ffffff"));
-    glass.setColorAt(1,tone("#1c202d","#f7f9ff"));
+    glass.setColorAt(0,dark?QColor(57,61,78,224):QColor(255,255,255,230));
+    glass.setColorAt(.38,dark?QColor(38,41,55,248):QColor(250,251,255,248));
+    glass.setColorAt(.86,dark?QColor(30,34,47,246):QColor(243,246,254,245));
+    glass.setColorAt(1,dark?QColor(49,54,71,228):QColor(255,255,255,226));
+    QLinearGradient rim(edge.topLeft(),edge.bottomRight());
+    rim.setColorAt(0,QColor(255,255,255,dark?167:255));
+    rim.setColorAt(.42,dark?QColor(236,242,255,44):QColor(57,72,113,43));
+    rim.setColorAt(1,QColor(255,255,255,dark?110:252));
     p.setBrush(glass);
-    p.setPen(QPen(darkMode()?QColor(250,251,255,52):QColor(40,58,98,32),1));
+    p.setPen(QPen(QBrush(rim),1));
     p.drawRoundedRect(edge,15,15);
 }
 

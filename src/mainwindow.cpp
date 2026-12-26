@@ -39,6 +39,17 @@ int matchingPreset(const Options &o){
 QWidget *widget(const QString &name){
     auto *w=new QFrame;w->setObjectName(name);return w;
 }
+class Header final : public QFrame {
+protected:
+    void mousePressEvent(QMouseEvent *event) override {
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+        // Buttons handle their own presses. Drag from the unused title area.
+        if(event->button()==Qt::LeftButton&&(window()->windowFlags()&Qt::ExpandedClientAreaHint)
+            &&window()->windowHandle()->startSystemMove())return;
+#endif
+        QFrame::mousePressEvent(event);
+    }
+};
 class Elide final : public QLabel {
 public:
     bool wholeParts=false;
@@ -178,13 +189,20 @@ void MainWindow::closeEvent(QCloseEvent *e){
     closing=true;worker.cancel();probe.kill();e->accept();
 }
 void MainWindow::setup(){
-    auto *central=new GlassCanvas;
+    auto *central=new GlassCanvas(this);
     setCentralWidget(central);
     auto *root=new QVBoxLayout(central);
     root->setSpacing(0);root->setContentsMargins(16,0,16,15);
-    auto *header=widget("header");
+    auto *header=new Header;
+    header->setObjectName("header");
     auto *bar=new QHBoxLayout(header);
     bar->setContentsMargins(7,13,1,13);bar->setSpacing(10);
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+    if(windowFlags()&Qt::ExpandedClientAreaHint){
+        bar->setContentsMargins(75,5,1,10);
+        move(screen()->availableGeometry().center()-rect().center());
+    }
+#endif
     auto *logo=text("");logo->setPixmap(brandIcon().pixmap(30));
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
     bar->addStretch();
