@@ -1,6 +1,6 @@
 # 在 Apple 芯片 Mac 上构建 Orange Encoder
 
-发布包面向 macOS 14.4 及以上的 arm64 机器，最低版本与 Qt 6.12.1 的官方框架一致。最终用户只需下载 [DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.2)。下文用于从源码构建，命令均在仓库根目录运行。
+发布包面向 macOS 14.4 及以上的 arm64 机器，最低版本与 Qt 6.12.1 的官方框架一致。最终用户只需下载 [DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.6.0)。下文用于从源码构建，命令均在仓库根目录运行。
 
 ## 准备环境
 
@@ -39,6 +39,8 @@ python scripts/package-macos.py --qt-root "$CMAKE_PREFIX_PATH"
 CMake 用 Swift 和 iconutil 生成应用图标及磁盘映像背景。打包器复制 Release 应用，部署 Qt 框架与插件，复制两个引擎程序到 `Contents/Helpers/engine`，检查架构、动态库依赖与最低系统版本，依次签名所需组件和应用。它用 dmgbuild 创建可拖入「应用程序」的磁盘映像，并运行 `hdiutil verify`。
 
 默认在 `dist` 生成 `Orange Encoder.app`、DMG 和 `SHA256SUMS.txt`。已有同名应用或映像时，请用 `--out dist/another-build` 指定新目录。仅构建应用可加 `--no-dmg`。默认签名为 ad hoc，未公证。有相应证书的维护者可用 `--identity "Developer ID Application: …"` 签名应用，并另行办理公证。
+
+软件内检查更新使用 Qt Network 和系统 TLS。发布前确认应用带有 `Contents/Frameworks/QtNetwork.framework` 和 `Contents/PlugIns/tls/libqsecuretransportbackend.dylib`，再按[更新包签名说明](UPDATES.md)签署最终的 DMG。
 
 ## 验证
 

@@ -43,7 +43,7 @@ def licenses(engine, dest):
     for attribution in (qt / "src").rglob("qt_attribution.json"):
         items = json.loads(attribution.read_text(encoding="utf8"), strict=False)
         for item in items if isinstance(items, list) else [items]:
-            if item.get("QDocModule") not in ("qtcore", "qtgui", "qtwidgets", "qtdbus", "qtplatformintegration"):
+            if item.get("QDocModule") not in ("qtcore", "qtgui", "qtwidgets", "qtdbus", "qtnetwork", "qtplatformintegration"):
                 continue
             files = [attribution]
             for key in ("LicenseFile", "LicenseFiles", "CopyrightFile"):
@@ -83,7 +83,7 @@ def deploy(build, qt, engine, app, identity):
     (resources / "qt.conf").write_text("[Paths]\nPrefix = .\nPlugins = PlugIns\n", encoding="ascii")
     plugins = contents / "PlugIns"
     for name in ("platforms/libqcocoa", "platforms/libqoffscreen", "imageformats/libqico",
-                 "imageformats/libqjpeg", "styles/libqmacstyle"):
+                 "imageformats/libqjpeg", "styles/libqmacstyle", "tls/libqsecuretransportbackend"):
         lib = name + ".dylib"
         copy(qt / "plugins" / lib, plugins / lib)
     helpers = contents / "Helpers/engine"

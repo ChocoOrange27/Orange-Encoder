@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 #include "preview.h"
 #include "glass.h"
+#include "updatedialog.h"
 #include <utility>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -239,6 +240,12 @@ void MainWindow::setup(){
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
     bar->addStretch();
     bar->addWidget(themeControl(),0,Qt::AlignVCenter);
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    auto *updates=updateControl(this,[this]{
+        return closing||encoding||!probing.isEmpty()||!inputs.isEmpty()||!deferredImports.isEmpty();
+    });
+    bar->addWidget(updates);
+#endif
     auto *about=button("关于","ghost","info");
     bar->addWidget(about);
     connect(about,&QPushButton::clicked,this,[this]{showAbout(this);});
@@ -340,6 +347,7 @@ void MainWindow::setup(){
     files->addSeparator();
     files->addAction("关闭窗口",QKeySequence::Close,this,&QWidget::close);
     files->addAction("关于 Orange Encoder",about,&QPushButton::click)->setMenuRole(QAction::AboutRole);
+    files->addAction("检查更新…",updates,&QPushButton::click)->setMenuRole(QAction::ApplicationSpecificRole);
     files->addAction("退出 Orange Encoder",QKeySequence::Quit,this,&QWidget::close)->setMenuRole(QAction::QuitRole);
     auto *windows=menuBar()->addMenu("窗口");
     windows->addAction("最小化",QKeySequence(Qt::CTRL|Qt::Key_M),this,&QWidget::showMinimized);

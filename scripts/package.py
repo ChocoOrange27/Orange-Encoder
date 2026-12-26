@@ -56,7 +56,8 @@ def deploy(prefix, engine, build, out):
     subprocess.run([runtime / "strip.exe", "-s", app.name], check=True, cwd=out)
     plugins = prefix / "share/qt6/plugins"
     gui = [app]
-    for subpath in ("platforms/qwindows.dll", "imageformats/qico.dll"):
+    # Qt loads its TLS provider at runtime, outside the import table.
+    for subpath in ("platforms/qwindows.dll", "imageformats/qico.dll", "tls/qschannelbackend.dll"):
         gui.append(copy(plugins / subpath, out / "plugins" / Path(subpath).parent))
     # Use the Windows GDI font database. DirectWrite enumeration is memory-heavy
     # on workstations with large installed font collections.

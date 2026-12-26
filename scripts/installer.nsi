@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Generated payload manifests are supplied by package.py.
+# Generated payload manifests are supplied by installer.py.
 Unicode true
 Target amd64-unicode
 RequestExecutionLevel user
@@ -11,6 +11,8 @@ AllowSkipFiles off
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
+Var UpdateMode
 !define PRODUCT "Orange Encoder"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrangeEncoder"
 !define LINK "$SMPROGRAMS\Orange Encoder.lnk"
@@ -31,6 +33,7 @@ VIAddVersionKey "LegalCopyright" "Orange Encoder contributors · GPL-3.0-only"
 !define MUI_UNICON "${ICON}"
 !define MUI_ABORTWARNING
 !define MUI_DIRECTORYPAGE_TEXT_TOP "将为当前用户安装 Orange Encoder 和内置的 FFmpeg，并在开始菜单中添加快捷方式。请选择一个空目录，或使用原安装目录进行更新。"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE BeforeDirectory
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckTarget
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -44,11 +47,36 @@ VIAddVersionKey "LegalCopyright" "Orange Encoder contributors · GPL-3.0-only"
 Function .onInit
     SetRegView 64
     SetShellVarContext current
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/UPDATE" $1
+    ${IfNot} ${Errors}
+    ${AndIf} $1 == ""
+        StrCpy $UpdateMode 1
+    ${EndIf}
+    ClearErrors
+FunctionEnd
+
+Function BeforeDirectory
+    # The user already confirmed the upgrade in the app.
+    ${If} $UpdateMode == 1
+        Abort
+    ${EndIf}
 FunctionEnd
 
 # Never treat an arbitrary existing folder as a previous installation.
 Function CheckTarget
     ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+    ${If} $UpdateMode == 1
+        ${If} $0 == ""
+        ${OrIf} $0 != $INSTDIR
+        ${OrIfNot} ${FileExists} "$0\${REMOVE}"
+        ${OrIfNot} ${FileExists} "$0\OrangeEncoder.exe"
+            MessageBox MB_ICONSTOP|MB_OK "找不到原安装目录，已停止更新。请手动运行安装程序。" /SD IDOK
+            Abort
+        ${EndIf}
+        Return
+    ${EndIf}
     ${If} $0 != ""
     ${AndIf} ${FileExists} "$0\${REMOVE}"
         ${If} $0 != $INSTDIR
@@ -75,8 +103,39 @@ Function CheckTarget
     ClearErrors
 FunctionEnd
 
+# The updater can launch before the old process has released its files.
+# Open read/write without truncating. Do this before extracting any payload.
+Function WaitForExit
+    Exch $0
+    ${If} ${FileExists} "$INSTDIR\$0"
+        retry:
+        StrCpy $1 50
+        ${Do}
+            ClearErrors
+            FileOpen $2 "$INSTDIR\$0" a
+            ${IfNot} ${Errors}
+                FileClose $2
+                ${ExitDo}
+            ${EndIf}
+            Sleep 100
+            IntOp $1 $1 - 1
+            ${If} $1 == 0
+                MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "无法更新 $0。请关闭所有 Orange Encoder 窗口后重试。" /SD IDCANCEL IDRETRY retry
+                Abort
+            ${EndIf}
+        ${Loop}
+    ${EndIf}
+    Pop $0
+FunctionEnd
+
 Section "Orange Encoder"
     Call CheckTarget
+    Push "OrangeEncoder.exe"
+    Call WaitForExit
+    Push "engine\ffmpeg.exe"
+    Call WaitForExit
+    Push "engine\ffprobe.exe"
+    Call WaitForExit
     SetOverwrite on
     !include "${MANIFEST}\install.nsh"
     SetOutPath "$INSTDIR"

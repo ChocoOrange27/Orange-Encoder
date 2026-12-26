@@ -1,6 +1,6 @@
 # Windows 构建与测试
 
-项目使用 C++17、Qt 6 Widgets、CMake 和 Ninja。以下步骤在项目根目录执行。便携包的使用者不需要这些工具。
+项目使用 C++17、Qt 6 Widgets 和 Network、CMake 和 Ninja。以下步骤在项目根目录执行。便携包的使用者不需要这些工具。
 
 ## 1. 准备编译器与库
 
@@ -39,7 +39,7 @@ ctest --test-dir build --output-on-failure
 python scripts/package.py --qt-root $prefix --engine $engine
 ```
 
-打包器在 `dist` 生成新的目录和 ZIP。已存在的目标不会被覆盖，重打包可用 `--out dist/another-build`。它用 `objdump` 分别追踪 GUI 和 FFmpeg 的 DLL 依赖，并复制 Windows 平台插件、图标插件及许可。使用未打包的开发版本时，可将已打包的 `engine` 文件夹复制到 `build`，并设置 `$env:QT_PLUGIN_PATH = "$prefix\share\qt6\plugins"`。在没有专用引擎目录或便携配置的开发环境中才会查找系统 PATH。
+打包器在 `dist` 生成新的目录和 ZIP。已存在的目标不会被覆盖，重打包可用 `--out dist/another-build`。它用 `objdump` 分别追踪 GUI 和 FFmpeg 的 DLL 依赖，并复制 Windows 平台插件、图标插件、Schannel TLS 插件及许可。请确认便携目录中有 `Qt6Network.dll` 和 `plugins\tls\qschannelbackend.dll`，以便通过 HTTPS 获取更新。使用未打包的开发版本时，可将已打包的 `engine` 文件夹复制到 `build`，并设置 `$env:QT_PLUGIN_PATH = "$prefix\share\qt6\plugins"`。在没有专用引擎目录或便携配置的开发环境中才会查找系统 PATH。
 
 ## 4. 创建安装包
 
@@ -49,16 +49,24 @@ python scripts/package.py --qt-root $prefix --engine $engine
 python scripts/installer.py --makensis "$prefix\bin\makensis.exe"
 ```
 
-使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.5.3-windows-x64-setup.exe`。安装程序使用当前用户的开始菜单和卸载登记项。更新前先退出应用，选择原安装目录。
+使用上一步刚生成的干净便携目录。脚本会生成逐文件安装和卸载清单，在 `dist` 输出 `Orange-Encoder-0.6.0-windows-x64-setup.exe`。版本号取自 CMake。发布前请按[更新包签名说明](UPDATES.md)为安装程序和便携 ZIP 分别生成同名的 `.sig` 文件。
+
+从旧版手动升级时，退出应用后直接运行新版安装程序，保留原安装目录即可。使用软件内更新时，安装版在用户确认后以 `/UPDATE` 启动安装程序，跳过目录选择。安装程序核对当前用户的安装登记、主程序和卸载程序，等待旧进程释放文件后再写入。安装完成可勾选启动新版。便携版使用 ZIP，解压到新目录即可，不改动安装版。
 
 ## 5. 验证交付文件
 
 ```powershell
 $trial = Join-Path $PWD ".work\smoke-$([guid]::NewGuid())"
-python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.5.3-windows-x64 --out $trial
+python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.6.0-windows-x64 --out $trial
 ```
 
 脚本把便携包复制到临时中文路径，限制子进程的 PATH，加入测试程序和 Qt 离屏插件，再生成测试视频。结果及日志保存在控制台显示的目录。使用 `--out` 指定新的空目录。在支持 NVIDIA 和 Intel 硬编的电脑上追加 `--hardware` 可检查 H.264、H.265 以及 NVENC AV1。普通测试无需专用 GPU。完整使用场景和手工验收见 [TESTING.md](TESTING.md)。
+
+### 检查覆盖更新
+
+在 Windows 测试账户中将上一版安装到带空格和中文的路径，切换主题并在目录内放一个不与程序文件同名的测试文件。保持旧版运行，用 PowerShell 执行 `& .\dist\Orange-Encoder-0.6.0-windows-x64-setup.exe /UPDATE`。等待提示后取消，确认旧版和测试文件完好。关闭旧版再运行同一命令，确认自动使用原路径、主题和测试文件保留，开始菜单和「已安装的应用」各有一个条目，版本号正确。卸载后测试文件应保留，此时再运行 `/UPDATE` 应提示找不到原安装目录。
+
+验证应用内检查时，请分别从安装目录和便携目录启动，确认 HTTPS 请求可用、对应包类型正确。测试期间从 PATH 移除 MSYS2，并清除 `QT_PLUGIN_PATH`，避免开发环境掩盖遗漏的插件。
 
 ### 复查 Windows 下拉菜单
 

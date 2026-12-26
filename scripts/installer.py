@@ -12,7 +12,8 @@ from package import BUNDLE, ROOT, VERSION
 def build_installer(compiler, folder, output):
     if os.name != "nt":
         raise RuntimeError("Use a Windows NSIS build with the amd64-unicode target")
-    for required in ["OrangeEncoder.exe", "engine/ffmpeg.exe", "engine/ffprobe.exe",
+    for required in ["OrangeEncoder.exe", "Qt6Network.dll", "plugins/tls/qschannelbackend.dll",
+                     "engine/ffmpeg.exe", "engine/ffprobe.exe",
                      "LICENSE", "licenses/sources.tsv", "plugins/platforms/qwindows.dll"]:
         if not (folder / required).is_file():
             raise FileNotFoundError(folder / required)

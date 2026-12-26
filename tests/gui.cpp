@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mainwindow.h"
+#include "updateclient.h"
+#include <QSslSocket>
 #include <functional>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -115,6 +117,7 @@ int main(int argc,char **argv) {
     auto *openFolder=menuAction("添加文件夹…");
     auto *closeWindow=menuAction("关闭窗口");
     auto *quit=menuAction("退出 Orange Encoder");
+    REQUIRE(menuAction("检查更新…"));
     REQUIRE(openFiles&&openFiles->isEnabled()&&closeWindow&&quit&&quit->menuRole()==QAction::QuitRole);
     REQUIRE(openFolder&&openFolder->shortcut()==QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O));
     if(app.platformName()=="cocoa"){
@@ -135,6 +138,28 @@ int main(int argc,char **argv) {
 #endif
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    // Exercise the updater without sending requests or starting an installer.
+    REQUIRE(QSslSocket::supportsSsl());
+    auto *control=button("检查更新");
+    auto *updates=window.findChild<QDialog*>("updates");
+    auto *client=window.findChild<oe::UpdateClient*>();
+    REQUIRE(control&&updates&&client&&!updates->isVisible());
+    auto *automatic=updates->findChild<QCheckBox*>();
+    REQUIRE(automatic&&!automatic->isChecked());
+    emit client->checked({"1.0.0","test.bin",45000000,QByteArray(32,'x')});
+    REQUIRE(!updates->isVisible()&&control->text()=="更新至 1.0.0");
+    control->click();idle();
+    REQUIRE(updates->isVisible()&&button("下载更新")&&button("发布说明"));
+    automatic->click();
+    REQUIRE(QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates")
+        .value("automatic").toBool());
+    REQUIRE(updates->grab().save(scratch.filePath("update.png")));
+    automatic->click();
+    emit client->checked({});
+    REQUIRE(button("重新检查")&&control->text()=="检查更新");
+    updates->close();idle();
+#endif
     REQUIRE(checkOptics());
 #ifdef Q_OS_WIN
     auto *folder=button("添加文件夹");
@@ -336,7 +361,7 @@ int main(int argc,char **argv) {
     REQUIRE(wait([&]{return window.findChild<QSlider*>("comparisonReady")!=nullptr;},60000));
     auto *compare=window.findChild<QSlider*>("comparisonReady");
     compare->setValue(41);idle();
-    auto *dialog=window.findChild<QDialog*>();
+    auto *dialog=qobject_cast<QDialog*>(compare->window());
     REQUIRE(dialog&&dialog->isVisible());
     REQUIRE(click("节省空间"));
     REQUIRE(wait([&]{return compare->objectName()=="comparisonReady";},60000));
@@ -352,7 +377,7 @@ int main(int argc,char **argv) {
     slider->setValue(2);idle();
     REQUIRE(click("画质对比"));
     REQUIRE(click("取消"));
-    REQUIRE(factor->value()==22&&!window.findChild<QDialog*>());
+    REQUIRE(factor->value()==22&&!window.findChild<QLabel*>("previewEstimate"));
     REQUIRE(click("音频与字幕"));
     REQUIRE(combo("音频编码") && combo("音频编码")->findData("mute")>=0);
     combo("音频编码")->setCurrentIndex(combo("音频编码")->findData("mute"));idle();

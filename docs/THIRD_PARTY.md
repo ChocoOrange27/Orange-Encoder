@@ -2,19 +2,19 @@
 
 Orange Encoder 自有源码采用 GNU GPL 第 3 版（`GPL-3.0-only`）。主程序通过 QProcess 启动独立的 FFmpeg 和 ffprobe 进程。发行包内各第三方组件保留原有版权及许可，文本见 `licenses`。项目仓库的 `third_party` 目录存放打包时额外需要补入的文件。
 
-## macOS arm64 v0.5.2
+## macOS arm64
 
-在应用的「关于 Orange Encoder」窗口点「查看许可」，即可打开 `Contents/Resources/licenses`。其中包括项目许可、下列库的许可与声明以及 [源码版本和 SHA-256 清单](sources-macos.tsv)。[构建步骤](BUILD-MACOS.md)说明了如何重建应用和引擎。项目源代码、构建脚本和下载清单也可从 [GitHub 发布页](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.2) 取得。
+在应用的「关于 Orange Encoder」窗口点「查看许可」，即可打开 `Contents/Resources/licenses`。其中包括项目许可、下列库的许可与声明以及 [源码版本和 SHA-256 清单](sources-macos.tsv)。[构建步骤](BUILD-MACOS.md)说明了如何重建应用和引擎。项目源代码、构建脚本和下载清单也可从 [GitHub 发布页](https://github.com/ChocoOrange27/Orange-Encoder/releases) 取得。
 
-- Qt 6.12.1 使用 Qt 官方的 macOS Qt Base 二进制包，保留 arm64 架构。Core、Gui、Widgets 和 DBus 作为动态框架提供，插件包括 Cocoa、离屏、macOS 样式、JPEG 和 ICO。Qt 许可及对应模块的第三方声明见 `qtbase`。可用自行构建的 ABI 兼容框架替换并重新签名。
+- Qt 6.12.1 使用 Qt 官方的 macOS Qt Base 二进制包，保留 arm64 架构。Core、Gui、Widgets、Network 和 DBus 作为动态框架提供，插件包括 Cocoa、离屏、macOS 样式、JPEG、ICO 和 Secure Transport。Qt 许可及对应模块的第三方声明见 `qtbase`。可用自行构建的 ABI 兼容框架替换并重新签名。
 - FFmpeg 9.1 启用 GPL 和 version3，关闭网络和非必要协议。独立的 ffmpeg 与 ffprobe 静态链接 x264、x265、libvpx、SVT-AV1、Opus 和 dav1d。VideoToolbox 等苹果系统框架由 macOS 提供。具体配置见 [引擎构建脚本](../scripts/build-engine-macos.sh)。
 - pkgconf 用于编译期查找库。CMake、Ninja、Meson、aqtinstall 和 dmgbuild 仅用于开发和打包。
 
-## Windows x64 v0.5.3
+## Windows x64
 
 | 组件 | 本次用途 | 材料 |
 | --- | --- | --- |
-| Qt 6.12.1 | 动态链接 Core、Gui、Widgets，加载 qwindows 与 qico | `qt6-base` 中的 GPL、LGPL、例外条款及 Qt 内置组件许可 |
+| Qt 6.12.1 | 动态链接 Core、Gui、Widgets、Network，加载 qwindows、qico 和 Schannel | `qt6-base` 中的 GPL、LGPL、例外条款及 Qt 内置组件许可 |
 | FFmpeg 9.1 | 本地媒体探测、缩略图、转码和封装 | `ffmpeg/LICENSE.md`、`COPYING.*` 与 `scripts/build-engine.sh` |
 | x264、x265 | H.264 与 H.265 软件编码 | `x264/COPYING` 与 `x265/COPYING` |
 | libvpx、SVT-AV1、dav1d、Opus | WebM、AV1 和音频支持 | `libvpx`、`svt-av1`、`dav1d`、`opus` 中的许可和专利声明 |

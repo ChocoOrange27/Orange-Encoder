@@ -100,6 +100,11 @@ QIcon symbol(const QString &name, const QColor &tint) {
     if(name=="play"){p.setBrush(color);p.drawPolygon(QPolygon{{7,5},{19,12},{7,19}});}
     if(name=="stop"){p.setBrush(color);p.drawRoundedRect(QRectF(6,6,12,12),1,1);}
     if(name=="info"){p.drawEllipse(QPoint(12,12),9,9);line(12,11,12,16);line(12,7,12,7);}
+    if(name=="update"){
+        p.drawArc(QRectF(3.5,3.5,17,17),45*16,285*16);
+        p.drawPolyline(QPolygon{{14,3},{18,6},{14,9}});
+        line(12,9,12,16);line(9,13,12,16);line(15,13,12,16);
+    }
     if(name=="trash"){line(4,6,20,6);line(9,3,15,3);line(6,6,7,20);line(7,20,17,20);line(17,20,18,6);line(10,10,10,16);line(14,10,14,16);}
     if(name=="film"){p.drawRoundedRect(QRectF(2,4,20,16),2,2);line(6,4,6,20);line(18,4,18,20);for(int y:{9,15}){line(2,y,6,y);line(18,y,22,y);}}
     p.end();
