@@ -1,52 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "updateclient.h"
+#include "update-network.h"
+#ifdef Q_OS_WIN
+#include "update-signature-fixture-windows.h"
+#else
 #include "update-signature-fixture.h"
+#endif
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkReply>
+#include <QNetworkProxy>
+#include <QSslSocket>
 #include <QTemporaryDir>
 #include <QTimer>
-#include <cstring>
 
 using namespace oe;
 #define REQUIRE(expr) do{if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr;return 1;}}while(false)
 
 namespace {
-// Deliver replies synchronously, including a last chunk available only on finished().
-class Reply final : public QNetworkReply {
-public:
-    Reply(QObject *parent,const QNetworkRequest &req):QNetworkReply(parent){
-        setRequest(req);setUrl(req.url());open(ReadOnly);
-        connect(this,&QNetworkReply::redirectAllowed,this,[this]{allowed=true;});
-    }
-    void abort() override {aborted=true;setFinished(true);emit finished();}
-    void chunk(const QByteArray &bytes){buffer+=bytes;emit readyRead();}
-    void finish(const QByteArray &bytes,int status=200){
-        buffer+=bytes;setAttribute(QNetworkRequest::HttpStatusCodeAttribute,status);
-        setFinished(true);emit finished();
-    }
-    qint64 bytesAvailable() const override {return buffer.size()+QNetworkReply::bytesAvailable();}
-    bool aborted=false,allowed=false;
-private:
-    QByteArray buffer;
-    qint64 readData(char *dest,qint64 limit) override {
-        const auto size=qMin<qint64>(buffer.size(),limit);
-        std::memcpy(dest,buffer.constData(),size);
-        buffer.remove(0,size);
-        return size;
-    }
-};
-class Network final : public QNetworkAccessManager {
-public:
-    Reply *current=nullptr;
-    QNetworkReply *createRequest(Operation,const QNetworkRequest &req,QIODevice *) override {
-        return current=new Reply(this,req);
-    }
-};
-
-// Explicit opt-in for checking production connectivity. Never download a package.
+// Explicit opt-in for checking production connectivity without downloading.
 int live(){
     UpdateClient client;
     QObject::connect(&client,&UpdateClient::checked,[](const Release &r){
@@ -58,11 +33,88 @@ int live(){
     QTimer::singleShot(30000,[]{QCoreApplication::exit(2);});
     return QCoreApplication::exec();
 }
+#ifdef Q_OS_WIN
+// Use the production discovery, signature, streaming and commit paths. Do not
+// launch installers or overwrite a previous run's verification evidence.
+int liveWindows(const QString &from,const QString &expected,const QDir &out){
+    // An explicit proxy for a test network affects this process only. TLS
+    // validation, the production redirect allowlist and signatures still apply.
+    const QUrl proxy(qEnvironmentVariable("ORANGE_TEST_PROXY"));
+    if(!proxy.isEmpty()){
+        REQUIRE(proxy.scheme()=="http"&&!proxy.host().isEmpty()&&proxy.port()>0&&proxy.userInfo().isEmpty());
+        QNetworkProxy::setApplicationProxy({QNetworkProxy::HttpProxy,proxy.host(),quint16(proxy.port())});
+    }
+    REQUIRE(QSslSocket::supportsSsl());
+    REQUIRE(!from.isEmpty()&&!expected.isEmpty()&&QDir().mkpath(out.absolutePath()));
+    qInfo()<<"TLS backend:"<<QSslSocket::activeBackend();
+    UpdateClient client;
+    UpdatePackage package=UpdatePackage::WindowsSetup;
+    Release release;
+    bool checkingCurrent=false;
+    QString path;
+    auto check=[&]{client.check(package,checkingCurrent?expected:from);};
+    QObject::connect(&client,&UpdateClient::checked,[&](const Release &r){
+        if(checkingCurrent){
+            if(!r.version.isEmpty()){
+                qCritical()<<"Unexpected newer version"<<r.version;
+                QCoreApplication::exit(1);return;
+            }
+            qInfo()<<"No further update for"<<expected;
+            if(package==UpdatePackage::WindowsPortable){
+                QCoreApplication::exit(0);return;
+            }
+            package=UpdatePackage::WindowsPortable;
+            checkingCurrent=false;
+            check();return;
+        }
+        qInfo()<<"Discovered"<<r.version<<r.fileName<<r.size;
+        if(r.version!=expected||!r.downloadable()){
+            qCritical()<<"Expected a signed package for"<<expected;
+            QCoreApplication::exit(1);return;
+        }
+        release=r;
+        path=out.absoluteFilePath(r.fileName);
+        const QFileInfo target(path);
+        if(target.exists()||target.isSymLink()){
+            qCritical()<<"Destination already exists:"<<path;
+            QCoreApplication::exit(1);return;
+        }
+        client.download(release,path);
+    });
+    QObject::connect(&client,&UpdateClient::downloaded,[&]{
+        QFile file(path);
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if(!file.open(QIODevice::ReadOnly)||file.size()!=release.size||
+           !hash.addData(&file)||hash.result()!=release.sha256){
+            qCritical()<<"File verification failed:"<<path;
+            QCoreApplication::exit(1);return;
+        }
+        qInfo()<<"Signature and SHA-256 verified:"<<hash.result().toHex()<<release.fileName;
+        checkingCurrent=true;
+        check();
+    });
+    QObject::connect(&client,&UpdateClient::failed,[](const QString &error){
+        qCritical()<<error;QCoreApplication::exit(1);
+    });
+    QTimer::singleShot(0,&client,check);
+    QTimer::singleShot(20*60*1000,[]{qCritical()<<"Live test timed out";QCoreApplication::exit(2);});
+    return QCoreApplication::exec();
+}
+#endif
 } // namespace
 
 int main(int argc,char **argv){
     QCoreApplication app(argc,argv);
-    if(app.arguments().value(1)=="--live")return live();
+    const auto args=app.arguments();
+    if(args.size()==2&&args.at(1)=="--live")return live();
+#ifdef Q_OS_WIN
+    if(args.size()==5&&args.at(1)=="--live-windows")
+        return liveWindows(args.at(2),args.at(3),QDir(args.at(4)));
+#endif
+    if(args.size()!=1){
+        qCritical()<<"usage: orange_update_tests [--live | --live-windows FROM EXPECTED OUT_DIR]";
+        return 2;
+    }
     const QString mac="macos-arm64.dmg";
     const QByteArray payload="Orange Encoder test\n";
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
@@ -93,7 +145,7 @@ int main(int argc,char **argv){
         REQUIRE(error.isEmpty()&&!result.version.isEmpty()&&!result.downloadable());
     }
 
-    Network net;
+    test::Network net;
     UpdateClient client(nullptr,&net);
     int failures=0,checks=0,downloads=0;
     qint64 progress=0;
@@ -120,6 +172,14 @@ int main(int argc,char **argv){
     const QString path=dir.filePath("download.bin");
     const auto sig=QByteArray::fromBase64(updateTestSignature);
     const Release release{"0.0.1","test-update.bin",payload.size(),hash};
+    const auto requests=net.requests;
+    for(auto invalid:{Release{"1.0.0","test-update.bin",0,hash},
+                     Release{"1.0.0","test-update.bin",512*1024*1024+1,hash},
+                     Release{"1.0.0","test-update.bin",20,hash.left(31)}}){
+        REQUIRE(!invalid.downloadable());
+        client.download(invalid,path);
+        REQUIRE(net.requests==requests&&!QFile::exists(path));
+    }
     failures=0;
     client.download(best,path);
     net.current->finish(sig); // Valid signature, wrong package name.
@@ -142,6 +202,16 @@ int main(int argc,char **argv){
         download();net.current->finish(bad);
         REQUIRE(failures==before+1&&!downloads&&QDir(dir.path()).isEmpty());
     }
+    // A synchronous restart from the last progress signal must leave the
+    // replacement request and its destination untouched.
+    const auto restart=QObject::connect(&client,&UpdateClient::progress,[&](qint64){check();});
+    const auto before=failures;
+    download();net.current->finish(payload);
+    QObject::disconnect(restart);
+    REQUIRE(failures==before&&!downloads&&QDir(dir.path()).isEmpty());
+    REQUIRE(net.current->url().host()=="api.github.com"&&!net.current->aborted);
+    net.current->finish(feed);
+    REQUIRE(checks==2&&failures==before);
     download();net.current->chunk(payload.left(7));net.current->finish(payload.mid(7));
     QFile result(path);
     REQUIRE(downloads==1&&progress==payload.size()&&result.open(QIODevice::ReadOnly)&&result.readAll()==payload);

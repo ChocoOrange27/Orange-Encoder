@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mainwindow.h"
 #include "updateclient.h"
+#include "updatedialog.h"
+#include "update-network.h"
 #include <QSslSocket>
 #include <functional>
 #ifdef Q_OS_WIN
@@ -147,6 +149,12 @@ int main(int argc,char **argv) {
     REQUIRE(control&&updates&&client&&!updates->isVisible());
     auto *automatic=updates->findChild<QCheckBox*>();
     REQUIRE(automatic&&!automatic->isChecked());
+    auto *startup=updates->findChild<QTimer*>("startupUpdate");
+    REQUIRE(startup&&startup->isSingleShot());
+    startup->start(0);
+    REQUIRE(wait([&]{return !startup->isActive();}));
+    REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates")
+        .contains("lastCheck"));
     emit client->checked({"1.0.0","test.bin",45000000,QByteArray(32,'x')});
     REQUIRE(!updates->isVisible()&&control->text()=="更新至 1.0.0");
     control->click();idle();
@@ -159,6 +167,61 @@ int main(int argc,char **argv) {
     emit client->checked({});
     REQUIRE(button("重新检查")&&control->text()=="检查更新");
     updates->close();idle();
+    {
+        // Drive the real startup timer and buttons with an offline network.
+        // The test executable is always a portable copy on Windows.
+        QSettings prefs(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates");
+        prefs.setValue("automatic",true);
+        prefs.setValue("lastCheck",QDateTime::currentSecsSinceEpoch()-86400);
+        test::Network network;
+        QWidget host;
+        auto *indicator=oe::updateControl(&host,[]{return false;},&network);
+        auto *dialog=host.findChild<QDialog*>("updates");
+        REQUIRE(dialog);
+        dialog->setAttribute(Qt::WA_DontShowOnScreen);
+        auto *timer=dialog->findChild<QTimer*>("startupUpdate");
+        REQUIRE(timer&&timer->isActive());
+        auto *action=dialog->findChild<QPushButton*>("primary");
+        REQUIRE(action);
+        timer->start(0);
+        REQUIRE(wait([&]{return network.requests==1;}));
+        REQUIRE(!dialog->isVisible()&&network.current->url().host()=="api.github.com");
+        REQUIRE(prefs.value("lastCheck").toLongLong()>QDateTime::currentSecsSinceEpoch()-60);
+        network.current->finish({},429);
+        timer->start(0);
+        REQUIRE(wait([&]{return !timer->isActive();})&&network.requests==1);
+        indicator->click();
+        REQUIRE(dialog->isVisible()&&network.requests==2&&action->text()=="取消");
+        action->click();
+        REQUIRE(network.current->aborted&&action->text()=="重新检查");
+        action->click();
+        REQUIRE(network.requests==3);
+        QByteArray name="Orange-Encoder-99.0.1-";
+#ifdef Q_OS_WIN
+        name+="windows-x64.zip";
+#else
+        name+="macos-arm64.dmg";
+#endif
+        QByteArray feed=R"([{"tag_name":"v99.0.1","draft":false,"prerelease":false,"assets":[
+            {"name":"PACKAGE","size":20,"state":"uploaded","digest":"sha256:HASH"},
+            {"name":"PACKAGE.sig","state":"uploaded","size":384}]}])";
+        feed.replace("PACKAGE",name).replace("HASH",QByteArray(64,'a'));
+        network.current->finish(feed);
+        REQUIRE(network.requests==3&&action->text()=="下载更新");
+        action->click();
+        REQUIRE(network.requests==4&&network.current->url().fileName()==QString::fromLatin1(name)+".sig");
+        dialog->close();
+        REQUIRE(!network.current->aborted&&!dialog->isVisible()&&indicator->text()=="正在下载");
+        indicator->click();
+        REQUIRE(action->text()=="取消下载");
+        action->click();
+        REQUIRE(network.current->aborted&&action->text()=="下载更新");
+        action->click();
+        network.current->finish(QByteArray(384,'x'));
+        REQUIRE(network.requests==5&&action->text()=="重试");
+        dialog->close();
+        prefs.setValue("automatic",false);
+    }
 #endif
     REQUIRE(checkOptics());
 #ifdef Q_OS_WIN

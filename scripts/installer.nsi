@@ -12,6 +12,7 @@ AllowSkipFiles off
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 Var UpdateMode
 !define PRODUCT "Orange Encoder"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrangeEncoder"
@@ -75,6 +76,13 @@ Function CheckTarget
             MessageBox MB_ICONSTOP|MB_OK "找不到原安装目录，已停止更新。请手动运行安装程序。" /SD IDOK
             Abort
         ${EndIf}
+        ReadRegStr $1 HKCU "${KEY}" "DisplayVersion"
+        ${VersionCompare} "$1" "${VERSION}" $2
+        ${If} $1 == ""
+        ${OrIf} $2 == 1
+            MessageBox MB_ICONSTOP|MB_OK "无法确认原版本，或已安装更高版本。已停止更新。" /SD IDOK
+            Abort
+        ${EndIf}
         Return
     ${EndIf}
     ${If} $0 != ""
@@ -130,12 +138,14 @@ FunctionEnd
 
 Section "Orange Encoder"
     Call CheckTarget
+    # Probe the entire replacement set before writing. Loaded Qt plug-ins
+    # and engine DLLs may outlive the main process during shutdown.
     Push "OrangeEncoder.exe"
     Call WaitForExit
-    Push "engine\ffmpeg.exe"
+    Push "${REMOVE}"
     Call WaitForExit
-    Push "engine\ffprobe.exe"
-    Call WaitForExit
+    !include "${MANIFEST}\check.nsh"
+    Call CheckTarget
     SetOverwrite on
     !include "${MANIFEST}\install.nsh"
     SetOutPath "$INSTDIR"

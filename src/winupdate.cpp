@@ -78,6 +78,11 @@ QString installWindowsUpdate(const QString &path,const QByteArray &sha256){
     if(FAILED(com.result))return "无法初始化 Windows 安装服务。";
     const auto file=QDir::toNativeSeparators(path).toStdWString();
     const auto directory=QDir::toNativeSeparators(setup.absolutePath()).toStdWString();
+    // Pin the target across the Windows confirmation prompt. NSIS requires
+    // /D= last and unquoted, including for a path containing spaces. The
+    // installer checks this directory against HKCU again before writing.
+    const auto arguments=(QStringLiteral("/UPDATE /D=")+
+                          QDir::toNativeSeparators(QCoreApplication::applicationDirPath())).toStdWString();
     // Attachment services can replace or delete a download. Re-hash it and
     // deny writes and deletion until the shell has launched the installer.
     HANDLE handle=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
@@ -91,7 +96,7 @@ QString installWindowsUpdate(const QString &path,const QByteArray &sha256){
     launch.fMask=SEE_MASK_NOASYNC|SEE_MASK_NOCLOSEPROCESS;
     launch.lpVerb=L"open";
     launch.lpFile=file.c_str();
-    launch.lpParameters=L"/UPDATE";
+    launch.lpParameters=arguments.c_str();
     launch.lpDirectory=directory.c_str();
     launch.nShow=SW_SHOWNORMAL;
     if(!ShellExecuteExW(&launch)){

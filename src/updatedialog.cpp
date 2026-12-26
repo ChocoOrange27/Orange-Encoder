@@ -30,8 +30,8 @@ void cleanInstaller(QSettings &settings){
 
 class UpdateDialog final : public QDialog {
 public:
-    UpdateDialog(QWidget *parent,QPushButton *control,std::function<bool()> inUse)
-        :QDialog(parent),indicator(control),busy(std::move(inUse)){
+    UpdateDialog(QWidget *parent,QPushButton *control,std::function<bool()> inUse,QNetworkAccessManager *manager)
+        :QDialog(parent),indicator(control),busy(std::move(inUse)),client(this,manager){
         setWindowTitle("软件更新");
         setObjectName("updates");
         setFixedWidth(440);
@@ -92,6 +92,7 @@ public:
             }else available();
         });
         connect(&client,&UpdateClient::failed,this,[this](const QString &message){
+            temp.reset();
             display(Idle,state==Checking?"检查失败":"下载失败",message,"重试");
         });
         connect(&client,&UpdateClient::progress,this,[this](qint64 bytes){
@@ -99,11 +100,16 @@ public:
             detail->setText(sizeLabel(bytes)+"  /  "+sizeLabel(release.size)+"   ·   可以关闭此窗口继续下载。");
         });
         connect(&client,&UpdateClient::downloaded,this,&UpdateDialog::prepare);
-        QTimer::singleShot(2500,this,[this]{
-            const auto elapsed=QDateTime::currentSecsSinceEpoch()-settings.value("lastCheck",0).toLongLong();
-            if(state==Idle&&!isVisible()&&settings.value("automatic",false).toBool()&&(elapsed<0||elapsed>=86400))
+        auto *startup=new QTimer(this);
+        startup->setObjectName("startupUpdate");
+        startup->setSingleShot(true);
+        connect(startup,&QTimer::timeout,this,[this]{
+            const auto now=QDateTime::currentSecsSinceEpoch();
+            const auto last=settings.value("lastCheck",0).toLongLong();
+            if(state==Idle&&!isVisible()&&settings.value("automatic",false).toBool()&&(last>now||last<=now-86400))
                 check();
         });
+        startup->start(2500);
     }
 
     ~UpdateDialog() override {
@@ -131,6 +137,7 @@ private:
         if(next==Ready||next==Save)label="更新已就绪";
         indicator->setText(label);
         indicator->setObjectName(next>=Available?"link":"ghost");
+        setGlyph(indicator,"update");
         indicator->style()->unpolish(indicator);
         indicator->style()->polish(indicator);
         adjustSize();
@@ -143,8 +150,11 @@ private:
         client.check(package,OE_VERSION);
     }
     void available(){
+        QString target;
+        if(package==UpdatePackage::WindowsSetup)target="安装版会覆盖原目录，无需卸载。";
+        if(package==UpdatePackage::WindowsPortable)target="便携版将下载 ZIP，不会改动原目录。";
         display(Available,"发现新版本 "+release.version,"下载大小约 "+sizeLabel(release.size)+
-            "。软件会核对发布签名和文件完整性，下载期间可以继续转码。","下载更新");
+            "。"+target+"软件会核对发布签名和文件完整性，下载期间可以继续转码。","下载更新");
     }
     void act(){
         switch(state){
@@ -229,7 +239,10 @@ private:
             QFile::remove(target);
             detail->setText(error.isEmpty()?"保存后校验失败，请重试。":error);return;
         }
-        display(Idle,"已保存 "+release.version,"退出后打开下载的文件即可更新。","重新检查");
+        display(Idle,"已保存 "+release.version,package==UpdatePackage::WindowsPortable?
+            "请将 ZIP 完整解压到新目录，再运行其中的 OrangeEncoder.exe。":
+            "退出后打开下载的文件即可更新。","重新检查");
+        temp.reset();
         QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
     }
     void install(){
@@ -259,16 +272,16 @@ private:
     QSettings settings{QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates"};
     State state=Idle;
     UpdatePackage package=UpdatePackage::Mac;
-    UpdateClient client{this};
+    UpdateClient client;
     Release release;
     std::unique_ptr<QTemporaryDir> temp,stage;
     QString path;
     QPointer<QThread> worker;
 };
 }
-QPushButton *updateControl(QWidget *parent,std::function<bool()> busy){
-    auto *control=button("检查更新","ghost","update");
-    new UpdateDialog(parent,control,std::move(busy));
+QPushButton *updateControl(QWidget *parent,std::function<bool()> busy,QNetworkAccessManager *manager){
+    auto *control=button("检查更新","ghost","update",parent);
+    new UpdateDialog(parent,control,std::move(busy),manager);
     return control;
 }
 } // namespace oe

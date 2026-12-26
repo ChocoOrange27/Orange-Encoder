@@ -19,7 +19,7 @@ def build_installer(compiler, folder, output):
             raise FileNotFoundError(folder / required)
     if output.exists():
         raise FileExistsError(output)
-    install, remove, dirs = [], [], set()
+    check, install, remove, dirs = [], [], [], set()
     size = 0
     for src in sorted(folder.rglob("*")):
         if not src.is_file():
@@ -33,13 +33,14 @@ def build_installer(compiler, folder, output):
         install.append(f'SetOutPath "$INSTDIR{sub}"')
         install.append(f'File "{src}"')
         if relative != Path("OrangeEncoder.exe"):
+            check.extend([f'Push "{relative}"', 'Call WaitForExit'])
             remove.append(f'Delete "$INSTDIR\\{relative}"')
     for directory in sorted(dirs, key=lambda p: (-len(p.parts), str(p))):
         if directory.parts:
             remove.append(f'RMDir "$INSTDIR\\{directory}"')
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
-        for name, lines in (("install", install), ("uninstall", remove)):
+        for name, lines in (("check", check), ("install", install), ("uninstall", remove)):
             (Path(scratch) / (name + ".nsh")).write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
         subprocess.run([compiler, "/V2", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}",
                         f"/DDEST={output}", f"/DICON={ROOT / 'assets/orange.ico'}",

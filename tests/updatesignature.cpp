@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "updatesignature.h"
+#ifdef Q_OS_WIN
+#include "update-signature-fixture-windows.h"
+namespace otherPlatform {
 #include "update-signature-fixture.h"
+}
+#else
+#include "update-signature-fixture.h"
+namespace otherPlatform {
+#include "update-signature-fixture-windows.h"
+}
+#endif
 #include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
+#include <QFile>
 
 #define REQUIRE(expr) do{if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr;return 1;}}while(false)
 int main(int argc,char **argv){
@@ -15,6 +26,7 @@ int main(int argc,char **argv){
     auto sig=QByteArray::fromBase64(updateTestSignature);
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     REQUIRE(verifyUpdateSignature(name,hash,sig));
+    REQUIRE(!verifyUpdateSignature(name,hash,QByteArray::fromBase64(otherPlatform::updateTestSignature)));
 #else
     REQUIRE(!verifyUpdateSignature(name,hash,sig));
 #endif

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "updatesignature.h"
+#ifdef Q_OS_WIN
+#include "../assets/update-public-key-windows.h"
+#else
 #include "../assets/update-public-key.h"
+#endif
 #include <QRegularExpression>
 #ifdef Q_OS_MACOS
 #include <Security/Security.h>

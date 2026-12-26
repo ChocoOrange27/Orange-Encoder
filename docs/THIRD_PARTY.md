@@ -25,8 +25,9 @@ Orange Encoder 自有源码采用 GNU GPL 第 3 版（`GPL-3.0-only`）。主程
 
 ### 取得 Windows 依赖的源码
 
-- [Orange Encoder v0.5.3 源码与构建脚本](https://github.com/ChocoOrange27/Orange-Encoder/tree/v0.5.3) 和 [Windows 构建步骤](https://github.com/ChocoOrange27/Orange-Encoder/blob/v0.5.3/docs/BUILD.md)。
+- [Orange Encoder v0.6.1 源码与构建脚本](https://github.com/ChocoOrange27/Orange-Encoder/tree/v0.6.1) 和 [Windows 构建步骤](https://github.com/ChocoOrange27/Orange-Encoder/blob/v0.6.1/docs/BUILD.md)。
 - [sources.tsv](sources.tsv) 列出组件、版本、直接源码下载地址及 SHA-256。预编译依赖另列 MSYS2 UCRT64 包文件名和包校验值。可在 [MSYS2 UCRT64 软件包目录](https://repo.msys2.org/mingw/ucrt64/) 查找相应文件。
 - FFmpeg 使用原始 `ffmpeg-9.1.tar.xz`，没有本地源码补丁。构建启用 `--enable-gpl --enable-version3`，未启用 `--enable-nonfree`。不包含 ffplay，关闭网络和自动探测，仅编译所需的输出编码器与封装格式。DLL 和可执行文件来自同一次构建。参阅 [FFmpeg 许可说明](https://ffmpeg.org/legal.html)。
 - Qt 及其他 UCRT64 库采用 MSYS2 发行包。`.src.tar.zst` 包含相应的构建配方和上游源文件或版本库快照。可在 UCRT64 中解包后查看各自的 `PKGBUILD`、补丁与配置，使用 `makepkg-mingw` 重建。Qt 库与插件以独立动态库提供，可使用 ABI 兼容的自编译版本替换。参阅 [Qt 开源许可说明](https://www.qt.io/development/open-source-lgpl-obligations)。
-- [Windows 对应源码包](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/Orange-Encoder-0.5.3-windows-x64-sources.zip)含本项目的构建脚本、源码、版本记录和上游下载清单。下载后可核对 [SHA256SUMS-windows.txt](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/SHA256SUMS-windows.txt)。带全部第三方源码的归档可用 `python scripts/package-sources.py --upstream` 生成。运行软件无需下载源码包。若另行分发编译包，请随附匹配的源码及构建材料，并核对相关许可及专利要求。
+- [Windows 对应源码包](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64-sources.zip)含本项目的构建脚本、源码、版本记录和上游下载清单。下载后可核对 [SHA256SUMS-windows.txt](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/SHA256SUMS-windows.txt)。Windows 的 HTTPS 更新使用既有 Qt 6.12.1 包内的 Network 和 Schannel 插件，TLS 与验签调用 Windows 系统接口，运行时无需另装 OpenSSL。
+- 第三方源码请按 [sources.tsv](sources.tsv) 的 `source_url` 逐项下载。与 Windows v0.5.3 的清单相同，已下载的文件可以复用。将 FFmpeg 源码放入 `.tools/mingw-w64-ffmpeg`，其余归档放入 `.tools/sources`，在检出对应标签的 Git 仓库中运行 `python scripts/package-sources.py --upstream` 即可核验并生成含上游源码的归档。运行软件无需下载源码包。若另行分发编译包，请随附匹配的源码及构建材料，并核对相关许可及专利要求。

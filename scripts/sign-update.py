@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Sign Orange Encoder release packages with the offline update key."""
+"""Sign Mac DMGs with OpenSSL or Windows setup/ZIP files with user-scoped CNG."""
 import argparse
 import base64
 import hashlib
@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "assets/update-public-key.h"
 FIXTURE = ROOT / "tests/update-signature-fixture.h"
 PRIVATE = Path.home() / ".config/orange-encoder/update-private-key.pem"
+WINDOWS_PUBLIC = ROOT / "assets/update-public-key-windows.h"
+WINDOWS_FIXTURE = ROOT / "tests/update-signature-fixture-windows.h"
 
 
 def header(name, data):
@@ -25,10 +27,13 @@ def public_header(key):
     return header("updatePublicKey", der)
 
 
-def sign(key, digest, name):
+def message(digest, name):
     # Match the two spaces and LF in SHA256SUMS.txt on every platform.
-    line = f"{digest}  {name}\n".encode("ascii")
-    return subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key], input=line)
+    return f"{digest}  {name}\n".encode("ascii")
+
+
+def test_message():
+    return message(hashlib.sha256(b"Orange Encoder test\n").hexdigest(), "test-update.bin")
 
 
 def initialize(key):
@@ -37,40 +42,71 @@ def initialize(key):
     key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as out:
         subprocess.run(["openssl", "genrsa", "3072"], stdout=out, check=True)
-    test = sign(key, hashlib.sha256(b"Orange Encoder test\n").hexdigest(), "test-update.bin")
+    test = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key], input=test_message())
     PUBLIC.write_text(public_header(key), encoding="ascii")
     FIXTURE.write_text(header("updateTestSignature", test), encoding="ascii")
     print("Keep a secure backup of", key)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--init", action="store_true", help="Generate a key for a new project only")
-    parser.add_argument("--key", type=Path, default=PRIVATE, help="Private key outside the repository")
-    parser.add_argument("packages", nargs="*", type=Path)
-    args = parser.parse_args()
-    key = args.key.expanduser().resolve()
-    if ROOT in key.parents:
-        parser.error("Keep the private key outside the repository")
-    if args.init == bool(args.packages):
-        parser.error("Specify either --init or one or more package files")
-    if args.init:
-        return initialize(key)
-    if public_header(key) != PUBLIC.read_text(encoding="ascii"):
-        parser.error("This private key does not match the application's public key")
-    for path in args.packages:
-        if not re.fullmatch(r"Orange-Encoder-\d+\.\d+\.\d+-(macos-arm64\.dmg|windows-x64(-setup\.exe|\.zip))",
-                            path.name, flags=re.ASCII):
-            parser.error(f"Unexpected package name: {path.name}")
+def sign_packages(paths, signer):
+    for path in paths:
         digest = hashlib.sha256()
         with path.open("rb") as package:
             for chunk in iter(lambda: package.read(1024 * 1024), b""):
                 digest.update(chunk)
-        signature = sign(key, digest.hexdigest(), path.name)
+        signature = signer(message(digest.hexdigest(), path.name))
         dest = path.with_name(path.name + ".sig")
         with dest.open("xb") as out:
             out.write(signature)
         print(dest)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--init", action="store_true", help="Generate a key for a new platform only")
+    parser.add_argument("--check-key", action="store_true", help="Validate the Windows key without signing a release")
+    parser.add_argument("--key", type=Path, help="Mac private key outside the repository")
+    parser.add_argument("packages", nargs="*", type=Path)
+    args = parser.parse_args()
+    if sum((args.init, args.check_key, bool(args.packages))) != 1:
+        parser.error("Specify --init, --check-key or one or more packages")
+    windows = os.name == "nt"
+    suffix = r"windows-x64(-setup\.exe|\.zip)" if windows else r"macos-arm64\.dmg"
+    for path in args.packages:
+        if not re.fullmatch(r"Orange-Encoder-\d+\.\d+\.\d+-" + suffix, path.name, flags=re.ASCII):
+            parser.error(f"Unexpected package name for this platform: {path.name}")
+        if not path.is_file() or path.is_symlink() or path.with_name(path.name + ".sig").exists():
+            parser.error(f"Missing, linked or already signed package: {path}")
+    if windows:
+        import windows_key
+        if args.key:
+            parser.error("Windows uses the current user's CNG key only")
+        if args.init and (WINDOWS_PUBLIC.exists() or WINDOWS_FIXTURE.exists()):
+            parser.error("A Windows public key already exists. Use the original signing account.")
+        with windows_key.signing_key(args.init) as key:
+            public = header("updatePublicKey", windows_key.public_der(key))
+            if args.init:
+                fixture = header("updateTestSignature", windows_key.sign(key, test_message()))
+                for path, data in [(WINDOWS_PUBLIC, public), (WINDOWS_FIXTURE, fixture)]:
+                    with path.open("x", encoding="ascii", newline="\n") as out:
+                        out.write(data)
+            if public != WINDOWS_PUBLIC.read_text(encoding="ascii"):
+                parser.error("The Windows key does not match the application's public key")
+            if header("updateTestSignature", windows_key.sign(key, test_message())) != WINDOWS_FIXTURE.read_text(encoding="ascii"):
+                parser.error("The Windows key failed the protocol self-test")
+            print("Verified user CNG key:", windows_key.NAME)
+            return sign_packages(args.packages, lambda line: windows_key.sign(key, line))
+    if args.check_key:
+        parser.error("--check-key requires Windows")
+    key = (args.key or PRIVATE).expanduser().resolve()
+    if ROOT in key.parents:
+        parser.error("Keep the private key outside the repository")
+    if args.init:
+        return initialize(key)
+    if public_header(key) != PUBLIC.read_text(encoding="ascii"):
+        parser.error("This private key does not match the application's public key")
+    sign_packages(args.packages, lambda line: subprocess.check_output(
+        ["openssl", "dgst", "-sha256", "-sign", key], input=line))
 
 
 if __name__ == "__main__":

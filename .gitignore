@@ -25,3 +25,8 @@ Thumbs.db
 *.pdb
 *.7z
 *.zip
+*.pem
+*.pfx
+*.p12
+*.key
+*.dpapi

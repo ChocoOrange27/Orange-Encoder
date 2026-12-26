@@ -3,11 +3,12 @@
 import argparse
 import hashlib
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import zipfile
 
-from package import BUNDLE, ROOT, VERSION, components
+from package import BUNDLE, ROOT, VERSION, check_tracked_inputs, components
 
 
 def sha256(path):
@@ -43,7 +44,10 @@ def archive(output, revision, upstream):
             stamp = z.infolist()[0].date_time
             z.writestr(zipfile.ZipInfo(prefix + "REVISION.txt", stamp), revision + "\n")
             for path in upstream:
-                z.write(path, prefix + "upstream/" + path.name)
+                # Cache download dates and filesystem permissions vary between builders.
+                entry = zipfile.ZipInfo(prefix + "upstream/" + path.name, stamp)
+                with path.open("rb") as src, z.open(entry, "w") as dest:
+                    shutil.copyfileobj(src, dest, 1024 * 1024)
         with zipfile.ZipFile(tmp) as z:
             corrupt = z.testzip()
             if corrupt:
@@ -61,6 +65,7 @@ def main():
     args = parser.parse_args()
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         parser.error("Commit the release changes before archiving HEAD")
+    check_tracked_inputs()
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     upstream = upstream_archives(args.sources, args.ffmpeg) if args.upstream else []
     suffix = "-sources-with-dependencies.zip" if args.upstream else "-sources.zip"

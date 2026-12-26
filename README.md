@@ -5,23 +5,27 @@
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.6.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」，已有旧版时选择「替换」 |
-| Windows x64 | [v0.5.3 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/Orange-Encoder-0.5.3-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/Orange-Encoder-0.5.3-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
+| Windows x64 | [v0.6.1 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-Windows v0.5.3 修复了预设、队列及专业参数下拉菜单圆角外的黑框。安装版用户请先退出应用，再选择原安装目录更新。便携版用户请将新版完整解压到新目录。
+**Windows 升级无需卸载。** 从 v0.5.3 或更早版本升级，请退出 Orange Encoder，下载并运行上表的安装程序，保留原安装位置。便携版请把 ZIP 解压到新目录。自 v0.6.1 起，可以在应用里检查并下载后续更新。[查看本版说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.6.1)
 
-Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。下载后请核对 [Windows 校验文件](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.3/SHA256SUMS-windows.txt)或 [Mac 校验文件](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。Mac 版另附[更新包签名](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
+两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
+
+Windows 安装程序未使用 Authenticode 证书，系统可能提示发布者未知。Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
 ![Orange Encoder 在 macOS 27 上的深色启动界面](docs/macos-welcome.png)
 
 首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。
 
-## 软件内更新（从 0.6.0 起）
+## 软件内更新
 
-**本次发布的是 Mac 版。** 从 0.5.x 升级时，先退出应用，将新版拖到原位置并选「替换」，无需卸载。以后的版本可以直接在软件里更新。上表中的 Windows 0.5.3 暂无内置更新入口。
+Windows v0.6.1 和 Mac v0.6.0 起提供软件内更新。两端独立发版，应用只查找适用于当前系统和安装方式的正式版。
 
 在右上角点 **检查更新**，也可在弹窗勾选「启动时自动检查更新」。默认关闭，打开后每 24 小时最多自动检查一次，发现新版会在右上角提示。检查通过 GitHub 查询正式发布的安装包，不上传文件名、视频或转码参数。离线时仍可照常转码。
 
 - 点「下载更新」后可以关闭弹窗继续工作。软件会校验发布签名和 SHA-256。安装需要再次确认，导入或转码期间不会重启。请先处理完需要保留的队列，重启后队列会清空，已导出的文件和外观偏好会保留。
+- **Windows 安装版** 点「退出并更新」，安装程序会在原路径覆盖，完成后可勾选启动新版。若文件被占用，请关闭其他实例再重试。
+- **Windows 便携版** 点「保存 ZIP」，完整解压到新目录。更新器不会改动旧目录或系统里的安装版。
 - **Mac** 点「安装并重启」即可原地替换。只读位置或权限不足时可保存 DMG 手动替换。系统可能要求确认打开新版。
 
 维护者请参阅[更新包签名与发布](docs/UPDATES.md)。

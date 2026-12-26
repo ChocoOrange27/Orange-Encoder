@@ -11,13 +11,43 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = re.search(r"project\(OrangeEncoder VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text()).group(1)
+VERSION = re.search(r"project\(OrangeEncoder VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")).group(1)
 BUNDLE = f"Orange-Encoder-{VERSION}-windows-x64"
 
 
 def components():
     with (ROOT / "docs/sources.tsv").open(encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f, delimiter="\t"))
+
+
+def check_tracked_inputs():
+    # git archive would otherwise include even a force-added, ignored key.
+    ignored = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore"], cwd=ROOT)
+    if ignored:
+        raise RuntimeError("Refusing to package tracked files excluded by .gitignore:\n"
+                           + ignored.decode("utf-8", errors="replace"))
+
+
+def copy_materials(out):
+    # Do not pick up personal files or build logs in docs/ or third_party/.
+    if (ROOT / ".git").exists():
+        check_tracked_inputs()
+        names = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "docs", "third_party"], cwd=ROOT).decode("utf-8")
+        files = [ROOT / name for name in names.split("\0") if name]
+    else:
+        # Source ZIPs have no Git index.
+        files = [p for p in (ROOT / "docs").glob("*") if p.suffix in {".md", ".png", ".tsv"}]
+        files.extend(p for p in (ROOT / "third_party").glob("*/*")
+                     if p.name.startswith(("COPYING", "LICENSE", "PATENTS")))
+    for src in files:
+        if src.resolve() != src or not src.is_file():
+            raise ValueError(f"Unexpected package input: {src}")
+        top, *parts = src.relative_to(ROOT).parts
+        dest = out / ("licenses" if top == "third_party" else "docs") / Path(*parts)
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(src, dest)
 
 
 def deploy(prefix, engine, build, out):
@@ -65,6 +95,8 @@ def deploy(prefix, engine, build, out):
         "[Paths]\nPrefix=.\nPlugins=plugins\n[Platforms]\nWindowsArguments=fontengine=gdi\n",
         encoding="ascii")
     collect(gui, out)
+    if not (out / "Qt6Network.dll").is_file():
+        raise RuntimeError("The deployed updater is missing Qt6Network.dll")
     tools = out / "engine"
     binaries = [copy(engine / filename, tools) for filename in ("ffmpeg.exe", "ffprobe.exe")]
     for lib in ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swresample", "swscale"):
@@ -85,9 +117,8 @@ def deploy(prefix, engine, build, out):
 
     copy(ROOT / "LICENSE", out)
     copy(ROOT / "README.md", out)
-    shutil.copytree(ROOT / "docs", out / "docs")
+    copy_materials(out)
     licenses = out / "licenses"
-    shutil.copytree(ROOT / "third_party", licenses)
     copy(ROOT / "docs/THIRD_PARTY.md", licenses)
     copy(ROOT / "docs/sources.tsv", licenses)
     for row in components():

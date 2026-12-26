@@ -15,7 +15,7 @@ struct Release {
     QByteArray sha256;
     QUrl page() const;
     QUrl downloadUrl() const;
-    bool downloadable() const {return !sha256.isEmpty();}
+    bool downloadable() const;
 };
 
 // An empty version means the installed version is current. Newer unsigned

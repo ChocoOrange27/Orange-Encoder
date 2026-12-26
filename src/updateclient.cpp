@@ -31,6 +31,9 @@ bool trustedRedirect(const QUrl &url){
 }
 QUrl Release::page() const {return QUrl(version.isEmpty()?repo:repo+"/tag/v"+version);}
 QUrl Release::downloadUrl() const {return QUrl(repo+"/download/v"+version+"/"+fileName);}
+bool Release::downloadable() const {
+    return sha256.size()==32&&size>0&&size<=maxPackage;
+}
 
 Release selectRelease(const QByteArray &json,UpdatePackage package,const QString &installed,QString &error){
     // Releases can be published out of version order and for only one OS.
@@ -111,6 +114,7 @@ void UpdateClient::get(Request kind,const QUrl &url){
     data.clear();
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent","Orange-Encoder-Updater");
+    if(kind==Request::Feed)req.setRawHeader("Cache-Control","no-cache");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::UserVerifiedRedirectPolicy);
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute,QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::CookieSaveControlAttribute,QNetworkRequest::Manual);
@@ -144,15 +148,25 @@ void UpdateClient::receive(){
     emit progress(file->pos());
 }
 void UpdateClient::finish(){
+    auto *completed=reply;
     const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if(reply->error()!=QNetworkReply::NoError||status!=200){
         if(status==403||status==429)fail("GitHub 暂时限制了请求，请稍后再试。");
+        else if(request!=Request::Feed&&(reply->error()==QNetworkReply::ConnectionRefusedError||
+                                        reply->error()==QNetworkReply::HostNotFoundError))
+            fail("无法连接 GitHub 附件服务。请检查网络、代理和 hosts 中的 release-assets.githubusercontent.com 设置后重试。");
         else if(status&&status!=200)fail(QString("GitHub 返回 HTTP %1，请稍后重试。").arg(status));
+        else if(reply->error()==QNetworkReply::SslHandshakeFailedError)
+            fail("无法建立与 GitHub 的安全连接，请检查系统时间、网络和证书。");
+        else if(reply->error()==QNetworkReply::TimeoutError||reply->error()==QNetworkReply::OperationCanceledError)
+            fail("连接 GitHub 超时，请检查网络后重试。");
         else fail("连接 GitHub 失败或下载中断，请检查网络后重试。");
         return;
     }
     if(reply->bytesAvailable())receive();
-    if(!reply)return; // A final read may have failed or been cancelled.
+    // A progress/error handler may already have cancelled or started a retry.
+    if(reply!=completed)return;
+    reply->disconnect(this);
     std::exchange(reply,nullptr)->deleteLater();
     if(request==Request::Feed){
         QString error;
