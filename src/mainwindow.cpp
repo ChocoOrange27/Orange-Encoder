@@ -215,12 +215,12 @@ void MainWindow::setup(){
     root->addLayout(center,1);
     auto *queuePane=widget("queue");
     auto *left=new QVBoxLayout(queuePane);
-    left->setContentsMargins(15,14,15,14);left->setSpacing(12);
+    left->setContentsMargins(15,14,15,2);left->setSpacing(12);
     center->addWidget(queuePane,1);
-    central->frost(queuePane);
+
     panel=new SettingsPanel;
     center->addWidget(panel);
-    central->frost(panel);
+    central->addSurface(panel,GlassRole::Panel);
     panel->edit(batch,nullptr,{});
     connect(panel,&SettingsPanel::dismissed,this,[this]{selectPanel(0);});
     connect(panel,&SettingsPanel::adjustingChanged,this,[this]{
@@ -282,14 +282,15 @@ void MainWindow::setup(){
     rows=new QWidget;list=new QVBoxLayout(rows);
     list->setSpacing(0);list->setContentsMargins(0,0,0,0);
     scroll->setWidget(rows);stage->addWidget(scroll);
+    central->followQueue(scroll);
     scroll->viewport()->setAutoFillBackground(false);rows->setAutoFillBackground(false);
     root->addSpacing(7);
     progress=new QProgressBar;progress->setTextVisible(false);progress->setFixedHeight(4);root->addWidget(progress);progress->hide();
     root->addSpacing(7);
     auto *footer=widget("footer");
-    central->frost(footer);
+    central->addSurface(footer,GlassRole::Bar);
     auto *f=new QHBoxLayout(footer);
-    f->setContentsMargins(17,11,12,11);f->setSpacing(12);
+    f->setContentsMargins(14,10,10,10);f->setSpacing(12);
     folder=button("输出位置","plain","folder");f->addWidget(folder);
     destination=new Elide({},"muted");f->addWidget(destination,1);
     folderReset=button("恢复默认","small");f->addWidget(folderReset);
@@ -695,8 +696,9 @@ void MainWindow::rebuild(){
     if(!clips.isEmpty()){
         auto *group=widget("stack");
         auto *items=new QVBoxLayout(group);
-        items->setContentsMargins(0,0,0,0);items->setSpacing(9);
+        items->setContentsMargins(1,1,1,1);items->setSpacing(0);
         for(int i=0;i<clips.size();++i){
+            if(i)items->addWidget(rule());
             items->addWidget(clipCard(i));
         }
         list->addWidget(group);

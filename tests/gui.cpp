@@ -6,6 +6,7 @@
 bool checkMacGlass(QWidget *window,bool dark);
 #endif
 
+bool checkOptics();
 #define REQUIRE(expr) do {if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr; cap("failure");return 1;}}while(false)
 int main(int argc,char **argv) {
 #ifdef Q_OS_MACOS
@@ -110,6 +111,7 @@ int main(int argc,char **argv) {
 #endif
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
+    REQUIRE(checkOptics());
 #ifdef Q_OS_MACOS
     REQUIRE(checkMacGlass(&window,true));
 #endif
@@ -119,6 +121,7 @@ int main(int argc,char **argv) {
     REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
              .value("dark",true).toBool());
     idle();cap("empty-light");
+    REQUIRE(checkOptics());
 #ifdef Q_OS_MACOS
     REQUIRE(checkMacGlass(&window,false));
 #endif

@@ -32,82 +32,110 @@ QString qualityHint(const Options &o) {
         "优先保留画面细节，文件可能比原片大。"};
     return hints.at(qualityStep(o));
 }
-QualitySlider::QualitySlider():QSlider(Qt::Horizontal) {
+QualitySlider::QualitySlider():QSlider(Qt::Horizontal),response(this) {
     setRange(0,4);setValue(2);setPageStep(1);setFixedHeight(65);
-    setAttribute(Qt::WA_Hover);setFocusPolicy(Qt::StrongFocus);setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::StrongFocus);setCursor(Qt::PointingHandCursor);
     setAccessibleName("画质");
     setAccessibleDescription("五档画质。向左减小体积，向右保留更多细节。");
-    // Only the painted position glides. Settings and accessibility always
-    // see the snapped step, even while a previous move is being interrupted.
-    motion.setDuration(110);
+    motion.setDuration(140);
     motion.setEasingCurve(QEasingCurve::OutCubic);
-    motion.setEndValue(qreal(value()));
-    connect(&motion,&QVariantAnimation::valueChanged,this,[this]{update();});
-    connect(this,&QSlider::valueChanged,this,[this](int step){
-        const auto from=motion.state()==QAbstractAnimation::Running?motion.currentValue():motion.endValue();
-        motion.stop();
-        motion.setStartValue(from);
-        motion.setEndValue(qreal(step));
-        if(isVisible()&&!reduceGlassMotion()&&style()->styleHint(QStyle::SH_Widget_Animate))
-            motion.start();
+    connect(&motion,&QVariantAnimation::valueChanged,this,[this](const QVariant &v){
+        position=v.toReal();update();
     });
+    connect(this,&QSlider::valueChanged,this,[this](int step){
+        if(!isSliderDown())settle(step);
+    });
+    connect(this,&QSlider::sliderPressed,this,[this]{motion.stop();response.setPressed(true);});
+    connect(this,&QSlider::sliderReleased,this,[this]{response.setPressed(false);settle(value());});
 }
-int QualitySlider::stepAt(double x) const {
-    return qBound(0,qRound((x-16)*4/qMax(1,width()-32)),4);
+
+void QualitySlider::settle(int step){
+    motion.stop();
+    if(isVisible()&&!qFuzzyCompare(position+1,step+1.)&&!reduceGlassMotion()
+        &&style()->styleHint(QStyle::SH_Widget_Animate)){
+        motion.setStartValue(position);motion.setEndValue(qreal(step));
+        motion.start();
+    }else{
+        position=step;update();
+    }
+}
+void QualitySlider::trackPointer(qreal x){
+    // The lens follows the pointer continuously. Only the five discrete stops
+    // are exposed to the encoder, size estimates and accessibility clients.
+    position=qBound(0.,(x-16)*4/qMax(1,width()-32),4.);
+    setValue(qRound(position));update();
 }
 void QualitySlider::mousePressEvent(QMouseEvent *e) {
-    if (e->button()!=Qt::LeftButton){e->ignore();return;}
-    setSliderDown(true);setValue(stepAt(e->position().x()));update();
+    if(e->button()!=Qt::LeftButton){e->ignore();return;}
+    setSliderDown(true);trackPointer(e->position().x());
 }
 void QualitySlider::mouseMoveEvent(QMouseEvent *e) {
-    if (isSliderDown()) setValue(stepAt(e->position().x()));
+    if(isSliderDown())trackPointer(e->position().x());
 }
 void QualitySlider::mouseReleaseEvent(QMouseEvent *e) {
-    if (e->button()==Qt::LeftButton){setSliderDown(false);update();}
+    if(e->button()==Qt::LeftButton)setSliderDown(false);
 }
 void QualitySlider::wheelEvent(QWheelEvent *e) { e->ignore(); }
 
 void QualitySlider::paintEvent(QPaintEvent *) {
+    const bool dark=darkMode();
+    const qreal step=isSliderDown()||motion.state()==QAbstractAnimation::Running?position:value();
+    const qreal start=16,span=width()-2*start,y=28,knob=start+step*span/4;
+    const QColor accent(dark?"#ffac61":"#ec711b");
+    const auto idle=dark?QColor(210,225,242,90):QColor(44,66,92,79);
+    const auto dpr=qMin(devicePixelRatioF(),2.);
+    QImage rail(QSize(width(),42)*dpr,QImage::Format_ARGB32_Premultiplied);
+    rail.setDevicePixelRatio(dpr);rail.fill(Qt::transparent);
+    QPainter track(&rail);
+    track.setRenderHint(QPainter::Antialiasing);
+    track.setPen(Qt::NoPen);
+    for(int i=0;i<=48;++i) {
+        const qreal x=start+span*i/48,h=3+10.*i/48;
+        track.setBrush(x<=knob?accent:idle);
+        track.drawRoundedRect(QRectF(x-.9,19-h,1.8,h),.9,.9);
+    }
+    track.setBrush(idle);
+    track.drawRoundedRect(QRectF(start,y-2,span,4),2,2);
+    track.setBrush(accent);
+    if(step>0)track.drawRoundedRect(QRectF(start,y-2,knob-start,4),2,2);
+    for(int i=0;i<5;++i){
+        track.setBrush(i<=step?accent:idle);
+        track.drawEllipse(QPointF(start+span*i/4,y),3.,3.);
+    }
+    track.end();
+
+    const qreal hover=response.hover()*qMax(0.,1-qAbs(response.focus().x()-knob)/56);
+    const qreal press=response.press();
+    const qreal rx=qMin(12.5+hover+4*press,qMin(knob,width()-knob)-1.);
+    const qreal ry=10.5+.5*hover+press;
+    const QRectF lens(knob-rx,y-ry,2*rx,2*ry);
+    // Sample the same rail we display, at subpixel offsets even on Retina.
+    // The transparent padding keeps the ticks and end stops registered.
+    const QRectF sample=lens.adjusted(-12,-12,12,12);
+    QImage behind((sample.size()*dpr).toSize(),QImage::Format_ARGB32_Premultiplied);
+    behind.fill(Qt::transparent);
+    QPainter capture(&behind);
+    capture.setRenderHint(QPainter::SmoothPixmapTransform);
+    capture.drawImage(QRectF(behind.rect()),rail,QRectF(sample.topLeft()*dpr,sample.size()*dpr));
+    capture.end();
+
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const bool dark=darkMode();
-    const qreal step=motion.state()==QAbstractAnimation::Running?motion.currentValue().toReal():value();
-    const double start=16,span=width()-2*start,y=29,knob=start+step*span/4;
-    const QColor accent(dark?"#ff9a47":"#ed6519");
-    const auto idle=dark?QColor(210,220,246,90):QColor(58,68,103,70);
-    QLinearGradient gradient(start,0,start+span,0);
-    gradient.setColorAt(0,QColor(dark?"#ffba65":"#ff922e"));gradient.setColorAt(1,QColor("#ff661d"));
+    QPainterPath outside;outside.addRect(rect());outside.addRoundedRect(lens,ry,ry);
+    p.save();
+    p.setClipPath(outside);
+    p.drawImage(QPointF(),rail);
     p.setPen(Qt::NoPen);
-    for(int i=0;i<=48;++i) {
-        const double x=start+span*i/48, h=3+10.*i/48;
-        p.setBrush(x<=knob?QBrush(gradient):QBrush(idle));
-        p.drawRoundedRect(QRectF(x-1,18-h,2,h),1,1);
+    for(int i=4;i>0;--i){
+        p.setBrush(QColor(10,28,46,10));
+        p.drawRoundedRect(lens.adjusted(-i,1-i,i,1+i),ry+i,ry+i);
     }
-    const QRectF track(start,y-2.5,span,5);
-    p.setBrush(idle);p.drawRoundedRect(track,2.5,2.5);
-    if(step>0){p.setBrush(gradient);p.drawRoundedRect(QRectF(start,y-2.5,knob-start,5),2.5,2.5);}
-    QLinearGradient shine(track.topLeft(),track.bottomLeft());
-    shine.setColorAt(0,QColor(255,255,255,110));
-    shine.setColorAt(.38,QColor(255,255,255,0));
-    shine.setColorAt(1,QColor(35,19,39,49));
-    p.setBrush(shine);p.drawRoundedRect(track,2.5,2.5);
-    for(int i=0;i<5;++i) {
-        const double x=start+span*i/4;
-        p.setBrush(i<=step?accent:idle);p.drawEllipse(QPointF(x,y),3.5,3.5);
+    p.restore();
+    paintGlass(p,lens,ry,GlassRole::Thumb,behind,response.focus(),hover,press);
+    if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
+        p.setPen(QPen(accent,1.3));p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(lens.adjusted(-2,-2,2,2),ry+2,ry+2);
     }
-    const auto down=isSliderDown();
-    const qreal radius=(down?13.5:underMouse()?12.5:11)+qMin(1.5,qAbs(value()-step)*3);
-    QRadialGradient glow(knob,y+1,19);
-    glow.setColorAt(0,QColor(255,123,22,down?178:110));glow.setColorAt(1,QColor(255,100,0,0));
-    p.setBrush(glow);p.drawEllipse(QPointF(knob,y+1),19,19);
-    const QRectF lens(knob-radius,y-10.5,radius*2,21);
-    drawLens(p,lens,10.5,true);
-    if(hasFocus()){
-        p.setPen(QPen(accent,1));p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(lens.adjusted(-2,-2,2,2),12.5,12.5);
-    }
-    p.setPen(QPen(QColor(138,54,2,75),.8));p.setBrush(QColor(255,253,246,246));
-    p.drawEllipse(QPointF(knob,y),3.8,3.8);
     auto font=p.font();font.setPixelSize(12);p.setFont(font);
     for(int i:{0,2,4}){
         p.setPen(i==value()?QColor(dark?"#ffb36d":"#ad3d00"):palette().color(QPalette::PlaceholderText));

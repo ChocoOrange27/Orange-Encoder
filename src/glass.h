@@ -1,25 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "material.h"
 #include <QtWidgets>
 
 namespace oe {
 bool reduceGlassMotion();
-// The artwork is generated locally. Only the material between it and the Qt
-// controls differs between AppKit and the portable renderer.
+QImage landscape(bool dark);
+
+// Only the inspector and the action bar float over the content plane.
 class GlassCanvas final : public QWidget {
 public:
     explicit GlassCanvas(QWidget *parent);
-    void frost(QWidget *pane);
+    void addSurface(QWidget *pane,GlassRole role);
+    void followQueue(QScrollArea *area);
+    static QImage sample(const QWidget *widget,const QRectF &rect);
 protected:
-    bool eventFilter(QObject *object, QEvent *event) override;
+    bool eventFilter(QObject *object,QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 private:
+    struct Surface {
+        QPointer<QWidget> pane;
+        GlassRole role;
+        qreal radius() const {return role==GlassRole::Bar?pane->height()*.5:29.;}
+    };
     QPixmap render(bool native) const;
+    void scheduleSpill();
+    void refreshSpill();
 #ifdef Q_OS_MACOS
     void prepareGlass();
-    bool syncGlass(qreal radius);
+    bool syncGlass();
+    void syncSpill();
 #endif
-    QList<QPointer<QWidget>> panes;
+    QList<Surface> surfaces;
+    QPointer<QScrollArea> queue;
+    QPointer<QWidget> bar;
+    QImage spill;
+    bool spillPending=false;
     QImage art;
     QPixmap cache;
     QSize cachedSize;
@@ -27,6 +43,7 @@ private:
     bool wasDark=false,nativeActive=false,opaque=false;
     QPointF pointer;
     QPointer<QWidget> hovered;
+    QVariantAnimation glint;
 };
 
 class Segments final : public QFrame {
@@ -38,8 +55,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 private:
     QVariantAnimation motion;
+    GlassResponse response{this};
     bool compact;
     QRectF current;
 };
-void drawLens(QPainter &p,const QRectF &rect,qreal radius,bool amber=false);
 } // namespace oe

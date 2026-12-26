@@ -47,7 +47,7 @@ private:
         p.setPen(QPen(Qt::white,2));
         p.drawLine(QPointF(divider,picture.top()),QPointF(divider,picture.bottom()));
         p.translate(divider,height()*.5);
-        drawLens(p,QRectF(-17,-17,34,34),17,true);
+        paintGlass(p,QRectF(-17,-17,34,34),17,GlassRole::Accent);
         p.setPen(QPen(QColor("#341803"),1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         for(int i:{-1,1})p.drawPolyline(QPolygonF{{3.*i,-4.},{7.*i,0.},{3.*i,4.}});
         p.resetTransform();

@@ -5,59 +5,34 @@
 
 namespace oe {
 namespace {
-// Keep the native Qt button label and interaction on top of the same lens
-// used by the segmented controls. Reflections only move on pointer events.
+// Keep the native label, accessibility and hit area fixed during compression.
 class GlassButton final : public QPushButton {
 public:
     GlassButton(const QString &label,QWidget *parent):QPushButton(label,parent){
-        setAttribute(Qt::WA_Hover);
+        connect(this,&QPushButton::pressed,this,[this]{response.setPressed(true);});
+        connect(this,&QPushButton::released,this,[this]{response.setPressed(false);});
     }
 protected:
-    bool event(QEvent *e) override {
-        if(e->type()==QEvent::HoverEnter)followPointer=!reduceGlassMotion();
-        if(e->type()==QEvent::HoverEnter||(e->type()==QEvent::HoverMove&&followPointer)){
-            glint=followPointer?static_cast<QHoverEvent*>(e)->position():QPointF(rect().center());
-            update();
-        }else if(e->type()==QEvent::HoverLeave){
-            glint={-1,-1};update();
-        }
-        return QPushButton::event(e);
-    }
     void paintEvent(QPaintEvent *e) override {
         if(isEnabled()){
             QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
             const bool amber=objectName()=="primary";
-            const qreal inset=isDown()?1.75:1.;
-            const auto r=QRectF(rect()).adjusted(inset,inset,-inset,-2);
-            const qreal radius=qMin(r.width(),r.height())*.5;
-            drawLens(p,r,radius,amber);
-            if(isDown()){
-                p.setPen(Qt::NoPen);p.setBrush(QColor(14,10,21,34));
-                p.drawRoundedRect(r,radius,radius);
-            }else if(glint.x()>=0){
-                // The bright part stays at the rim, clear of the label.
-                const qreal x=qBound(r.left()+radius,glint.x(),r.right()-radius);
-                const qreal y=r.top()-3+glint.y()*.1;
-                QRadialGradient reflection(x,y,r.height()*1.16);
-                reflection.setColorAt(0,QColor(255,255,255,176));
-                reflection.setColorAt(1,QColor(255,255,255,0));
-                p.setPen(QPen(QBrush(reflection),1.1));
-                reflection.setColorAt(0,QColor(255,255,255,57));
-                reflection.setColorAt(.5,QColor(255,255,255,9));
-                p.setBrush(reflection);
-                p.drawRoundedRect(r,radius,radius);
-            }
-            if(hasFocus()){
-                p.setPen(QPen(amber?QColor("#803409"):palette().color(QPalette::Highlight),1.25));
-                p.setBrush(Qt::NoBrush);
-                p.drawRoundedRect(r.adjusted(1,1,-1,-1),radius-1,radius-1);
+            const qreal pressure=response.press();
+            const qreal dx=1.5+pressure*2.2,dy=1.5+pressure*1.4;
+            const auto r=QRectF(rect()).adjusted(dx,dy,-dx,-dy);
+            const qreal radius=r.height()*.5;
+            const auto role=amber?GlassRole::Accent:GlassRole::Capsule;
+            auto scene=(objectName()=="secondary"||amber)?GlassCanvas::sample(this,r):QImage();
+            paintGlass(p,r,radius,role,scene,response.focus(),response.hover(),pressure);
+            if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
+                p.setPen(QPen(palette().color(QPalette::Highlight),1.4));p.setBrush(Qt::NoBrush);
+                p.drawRoundedRect(r.adjusted(-.9,-.9,.9,.9),radius+.9,radius+.9);
             }
         }
         QPushButton::paintEvent(e);
     }
 private:
-    QPointF glint{-1,-1};
-    bool followPointer=true;
+    GlassResponse response{this};
 };
 
 class SectionButton final : public QPushButton {
@@ -262,7 +237,8 @@ QDialog,QMessageBox {background:@base;}
 QMainWindow,QFrame#header,QFrame#panel,QFrame#footer,QFrame#queue,QStackedWidget,QScrollArea,
 QScrollArea > QWidget > QWidget,QWidget#panelBody {background:transparent;border:0;}
 QFrame#rule {background:@line;border:none;}
-QFrame#card {background:@card;border-radius:14px;border:1px solid @line;}
+QFrame#stack {background:@card;border-radius:18px;border:none;}
+QFrame#card {background:transparent;border:none;}
 QFrame#version {border:none;background:transparent;border-radius:13px;}
 QFrame#version[selected="true"] {background:@tint;border:1px solid @focus;}
 QFrame#drop {background:transparent;border:1px solid transparent;border-radius:15px;}
@@ -271,7 +247,7 @@ QFrame#estimate {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @row,stop
     border:1px solid @edge;border-radius:13px;}
 QLabel {background:transparent;border:none;color:@ink;}
 QLabel#brand {font-weight:700;font-size:19px;letter-spacing:-0.6px;}
-QLabel#hero {font-size:23px;font-weight:650;}
+QLabel#hero {font-size:26px;font-weight:650;letter-spacing:-0.5px;}
 QLabel#heading {font-size:17px;font-weight:650;}
 QLabel#name {font-weight:600;font-size:14px;}
 QLabel#estimateAfter {font-weight:650;font-size:19px;}
@@ -279,7 +255,8 @@ QLabel#estimateChange {font-size:13px;font-weight:600;color:@muted;}
 QLabel[tone="saving"],QLabel#estimateChange[tone="saving"] {color:@green;}
 QLabel[tone="growing"],QLabel#estimateChange[tone="growing"] {color:@accent;}
 QLabel#estimateRatio,QLabel#muted,QLabel#caption,QLabel#estimateTitle,QLabel#tiny {font-size:12px;color:@muted;}
-QLabel#help {font-size:14px;color:@muted;}
+QLabel#help {font-size:14px;color:@detail;}
+QLabel#tiny {color:@detail;}
 QLabel#accent {color:@accent;font-size:12px;font-weight:600;}
 QLabel#ok {color:@green;font-size:12px;}
 QLabel#err {color:@red;font-size:12px;}
@@ -292,7 +269,7 @@ QPushButton {border:1px solid @edge;background:@field;border-top-color:@highligh
 QPushButton:hover {background:@hover;border-color:@highlight;}
 QPushButton:pressed {background:@line;}
 QPushButton:focus {border-color:@focus;}
-QPushButton#primary,QPushButton#secondary {font-size:14px;min-height:20px;padding:10px 20px;border-radius:21px;}
+QPushButton#primary,QPushButton#secondary {font-size:14px;min-height:20px;padding:11px 21px;border-radius:22px;}
 QPushButton#primary {color:#321603;font-weight:650;}
 QPushButton#plain:enabled,QPushButton#primary:enabled,QPushButton#secondary:enabled {
     background:transparent;border:1px solid transparent;}
@@ -310,7 +287,7 @@ QPushButton#segment,QPushButton#theme {background:transparent;border:1px solid t
     padding:6px 1px;color:@muted;}
 QPushButton#theme {padding:0;min-height:0;border-radius:13px;}
 QPushButton#segment:hover {color:@ink;}
-QPushButton#segment:checked {color:@accent;font-weight:600;}
+QPushButton#segment:checked {color:@ink;font-weight:600;}
 QPushButton#segment:focus,QPushButton#theme:focus,QPushButton#section:focus {border-color:@focus;}
 QPushButton#section {border:1px solid transparent;background:transparent;border-radius:9px;
     padding:3px 3px;min-height:23px;text-align:left;font-weight:600;color:@ink;}
@@ -318,8 +295,7 @@ QPushButton#section:hover {color:@accent;background:@field;}
 QPushButton#step {padding:0;min-height:0;min-width:0;font-weight:600;font-size:15px;color:@ink;background:@hover;border:0;border-radius:8px;}
 QPushButton#step:hover,QPushButton#step:focus {background:@tint;color:@accent;}
 QPushButton#step:pressed {background:@edge;}
-QComboBox,QSpinBox,QDoubleSpinBox {border:1px solid @edge;border-top-color:@gleam;
-    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 @hover,stop:0.35 @field,stop:0.8 @field,stop:1 @hover);
+QComboBox,QSpinBox,QDoubleSpinBox {border:1px solid @line;background:@field;
     border-radius:10px;min-height:24px;padding:5px 8px;color:@ink;}
 QComboBox#preset {min-height:28px;font-weight:550;padding-left:12px;border-radius:12px;}
 QComboBox#inline {background:transparent;border:1px solid transparent;min-height:20px;
@@ -351,12 +327,12 @@ QToolTip {padding:5px;color:@ink;background:@base;border:1px solid @edge;}
         {"@faint","#9499a8","#737a88"},{"@green","#64e5bc","#00654d"},{"@red","#ff998f","#a4201a"},
         {"@focus","#ffad65","#c45410"},
         {"@row","rgba(247,248,255,11)","rgba(255,255,255,118)"},
-        {"@card","rgba(28,30,50,101)","rgba(255,255,255,133)"},
+        {"@card","rgba(13,29,45,183)","rgba(250,253,255,196)"},
         {"@field","rgba(244,246,255,17)","rgba(255,255,255,167)"},
         {"@hover","rgba(244,246,255,27)","rgba(255,255,255,225)"},
         {"@line","rgba(220,226,255,23)","rgba(52,62,92,25)"},
         {"@edge","rgba(231,237,255,41)","rgba(52,62,92,39)"},
-        {"@gleam","rgba(247,251,255,82)","rgba(255,255,255,228)"},
+        {"@detail","#edf5fc","#364558"},
         {"@highlight","rgba(244,249,255,77)","rgba(52,62,92,65)"},
         {"@tint","rgba(255,133,47,34)","rgba(255,143,55,40)"},
         {"@warmline","rgba(255,171,92,46)","rgba(212,86,21,33)"}

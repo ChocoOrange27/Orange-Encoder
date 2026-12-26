@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "encode.h"
+#include "material.h"
 #include <QSlider>
 #include <QVariantAnimation>
 
@@ -22,7 +23,10 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
 private:
-    int stepAt(double x) const;
+    void trackPointer(qreal x);
+    void settle(int step);
+    GlassResponse response;
     QVariantAnimation motion;
+    qreal position=2.;
 };
 } // namespace oe

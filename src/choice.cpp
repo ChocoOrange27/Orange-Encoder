@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ui.h"
 #include "encode.h"
+#include "glass.h"
+#include "material.h"
 
 namespace oe {
 namespace {
@@ -83,35 +85,32 @@ void paintPreset(QPainter &p,QRect r,const QStringList &data,bool selected,bool 
 class OptionsDelegate final : public QStyledItemDelegate {
 public:
     explicit OptionsDelegate(QComboBox *c):QStyledItemDelegate(c),box(c){}
+    qreal lift=0;
     QSize sizeHint(const QStyleOptionViewItem &o,const QModelIndex &index) const override {
         if(index.data(presetRole).isValid())return {244,presetHeight};
         return {o.fontMetrics.horizontalAdvance(index.data().toString())+43,optionHeight};
     }
     void paint(QPainter *p,const QStyleOptionViewItem &o,const QModelIndex &index) const override {
         p->save();p->setRenderHint(QPainter::Antialiasing);
+        if(lift){
+            p->translate(0,4*lift);
+            p->setOpacity(1-.45*qAbs(lift));
+        }
         const bool checked=index.row()==box->currentIndex();
         const bool active=o.state.testFlag(QStyle::State_Selected);
         const auto r=o.rect.adjusted(0,1,0,-1);
-        const auto accent=tone("#ffbe83","#a23b00");
+        const auto accent=tone("#ffbd83","#933600");
         if(checked||active){
             const bool dark=darkMode();
-            const auto surface=QRectF(r).adjusted(.5,.5,-.5,-.5);
-            QLinearGradient g(surface.topLeft(),surface.bottomRight());
-            if(checked){
-                g.setColorAt(0,dark?QColor(255,128,37,55):QColor(255,143,50,62));
-                g.setColorAt(1,dark?QColor(255,148,71,22):QColor(255,174,72,27));
-            }else{
-                g.setColorAt(0,dark?QColor(230,239,255,35):QColor(80,103,144,29));
-                g.setColorAt(1,dark?QColor(213,224,255,19):QColor(85,119,169,15));
-            }
-            QLinearGradient edge(surface.topLeft(),surface.bottomLeft());
-            edge.setColorAt(0,QColor(255,255,255,dark?57:221));
-            edge.setColorAt(1,QColor(255,255,255,0));
-            p->setBrush(g);p->setPen(QPen(QBrush(edge),.8));
-            p->drawRoundedRect(surface,10,10);
+            // Only the menu surface refracts. The focus and selection bands
+            // sit inside it, with the checkmark identifying the chosen item.
+            QColor tint=checked?tone("#ff9548","#ff8a30"):tone("#e4ecff","#365776");
+            tint.setAlpha(checked?(active?51:31):(dark?31:24));
+            p->setBrush(tint);p->setPen(Qt::NoPen);
+            p->drawRoundedRect(r,12,12);
         }
         const auto data=index.data(presetRole).toStringList();
-        if(!index.flags().testFlag(Qt::ItemIsEnabled))p->setOpacity(.48);
+        if(!index.flags().testFlag(Qt::ItemIsEnabled))p->setOpacity(p->opacity()*.48);
         if(!data.isEmpty()){
             paintPreset(*p,r.adjusted(7,0,-31,0),data,checked,false);
         }else{
@@ -133,37 +132,60 @@ private:
     QComboBox *box;
 };
 
-void paintMenu(QWidget *menu){
-    QPainter p(menu);p.setRenderHint(QPainter::Antialiasing);
-    const bool dark=darkMode();
-    auto edge=QRectF(menu->rect()).adjusted(shadow+.5,shadow+.5,-shadow-.5,-shadow-.5);
-    p.setCompositionMode(QPainter::CompositionMode_Source);p.fillRect(menu->rect(),Qt::transparent);
-    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    p.setPen(Qt::NoPen);
-    for(int i=shadow-2;i>0;--i){
-        p.setBrush(QColor(9,13,31,(dark?3:1)*(10-i)));
-        p.drawRoundedRect(edge.adjusted(-i,2-i,i,2+i),15+i,15+i);
+// A popup can extend past the application. Sample only our own widget tree,
+// filling any overhang with the base colour. Never sample the user's display.
+QPixmap menuSurface(QWidget *owner,QWidget *menu){
+    const QRect edge=menu->rect().adjusted(shadow,shadow,-shadow,-shadow);
+    QImage behind;
+    if(!reduceTransparency()){
+        const auto origin=owner->mapFromGlobal(menu->mapToGlobal(QPoint()));
+        const auto area=edge.adjusted(-12,-12,12,12).translated(origin);
+        const auto overlap=owner->rect().intersected(area);
+        behind=QImage(area.size(),QImage::Format_RGB32);
+        behind.fill(owner->palette().color(QPalette::Window));
+        if(!overlap.isEmpty()){
+            QPainter sample(&behind);
+            sample.setRenderHint(QPainter::SmoothPixmapTransform);
+            sample.drawPixmap(overlap.topLeft()-area.topLeft(),owner->grab(overlap));
+        }
     }
-    // The popup is a separate window. Keep the centre dense enough to mask
-    // labels under the menu while letting some colour through at its edges.
-    QLinearGradient glass(edge.topLeft(),edge.bottomRight());
-    glass.setColorAt(0,dark?QColor(57,61,78,224):QColor(255,255,255,230));
-    glass.setColorAt(.38,dark?QColor(38,41,55,248):QColor(250,251,255,248));
-    glass.setColorAt(.86,dark?QColor(30,34,47,246):QColor(243,246,254,245));
-    glass.setColorAt(1,dark?QColor(49,54,71,228):QColor(255,255,255,226));
-    QLinearGradient rim(edge.topLeft(),edge.bottomRight());
-    rim.setColorAt(0,QColor(255,255,255,dark?167:255));
-    rim.setColorAt(.42,dark?QColor(236,242,255,44):QColor(57,72,113,43));
-    rim.setColorAt(1,QColor(255,255,255,dark?110:252));
-    p.setBrush(glass);
-    p.setPen(QPen(QBrush(rim),1));
-    p.drawRoundedRect(edge,15,15);
+    const qreal scale=qMin(2.,menu->devicePixelRatioF());
+    QPixmap surface(menu->size()*scale);
+    surface.setDevicePixelRatio(scale);
+    surface.fill(Qt::transparent);
+    QPainter p(&surface);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    for(int i=shadow-3;i>0;--i){
+        p.setBrush(QColor(5,17,35,darkMode()?10:6));
+        p.drawRoundedRect(edge.adjusted(-i,2-i,i,2+i),18+i,18+i);
+    }
+    paintGlass(p,edge,18,GlassRole::Menu,behind);
+    p.end();
+    return surface;
 }
 
 // Keep Qt's popup, model and selection machinery. Only the panel, row delegate
 // and position change, so keyboard navigation and dismissal remain native.
 class Choice final : public QComboBox {
     QPointer<QWidget> popup;
+    OptionsDelegate *options=nullptr;
+    QPixmap surface;
+    QVariantAnimation opening;
+    void paintMenu(){
+        QPainter p(popup);
+        p.setCompositionMode(QPainter::CompositionMode_Source);
+        p.fillRect(popup->rect(),Qt::transparent);
+        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        if(surface.isNull())return;
+        // Grow away from the trigger. Only the paint transform changes, so
+        // mouse hit testing and keyboard selection work from the first frame.
+        const qreal lift=options->lift, inset=4*qAbs(lift);
+        QRectF area(popup->rect());
+        area.adjust(inset,lift>0?2*inset:0,-inset,lift<0?-2*inset:0);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.drawPixmap(area,surface,surface.rect());
+    }
     void placeMenu(){
         const QPoint anchor=mapToGlobal(QPoint());
         const auto *display=QGuiApplication::screenAt(anchor);
@@ -179,6 +201,23 @@ class Choice final : public QComboBox {
         const int w=qMin(screenRect.width(),qMax(width()+shadow*2,view()->sizeHintForColumn(0)+2*margin+9));
         const int x=qBound(screenRect.left(),anchor.x()-shadow,screenRect.right()+1-w);
         popup->setGeometry(x,up?anchor.y()-h+4:anchor.y()+height()-4,w,h);
+        surface=menuSurface(window(),popup);
+        if(!reduceGlassMotion()&&style()->styleHint(QStyle::SH_Widget_Animate)){
+            options->lift=up?1.:-1.;
+            opening.setStartValue(options->lift);
+            opening.start();
+        }
+    }
+public:
+    Choice(){
+        opening.setDuration(140);
+        opening.setEasingCurve(QEasingCurve::OutCubic);
+        opening.setEndValue(0.);
+        connect(&opening,&QVariantAnimation::valueChanged,this,[this](const QVariant &amount){
+            options->lift=amount.toReal();
+            if(popup)popup->update();
+            update();
+        });
     }
 protected:
     void showPopup() override {
@@ -190,7 +229,8 @@ protected:
             popup->setAttribute(Qt::WA_TranslucentBackground);
             popup->setAttribute(Qt::WA_DontShowOnScreen,window()->testAttribute(Qt::WA_DontShowOnScreen));
             popup->installEventFilter(this);
-            setItemDelegate(new OptionsDelegate(this));
+            options=new OptionsDelegate(this);
+            setItemDelegate(options);
         }
         if(auto *frame=qobject_cast<QFrame*>(popup.data()))frame->setFrameShape(QFrame::NoFrame);
         popup->setContentsMargins(margin,margin,margin,margin);
@@ -204,8 +244,14 @@ protected:
     }
     bool eventFilter(QObject *obj,QEvent *e) override {
         if(obj==popup){
-            if(e->type()==QEvent::Paint){paintMenu(popup);return true;}
+            if(e->type()==QEvent::Paint){paintMenu();return true;}
             if(e->type()==QEvent::Show)placeMenu();
+            if(e->type()==QEvent::Hide){
+                opening.stop();
+                options->lift=0;
+                surface={};
+                update();
+            }
         }
         return QComboBox::eventFilter(obj,e);
     }
@@ -228,7 +274,7 @@ protected:
         p.setPen(QPen(opened?palette().color(QPalette::Highlight):palette().color(QPalette::PlaceholderText),
                       1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         p.translate(width()-15,height()/2.);
-        if(opened)p.rotate(180);
+        if(opened)p.rotate(180*(1.-qAbs(options->lift)));
         p.drawPolyline(QPolygonF{{-4.,-2.},{0.,2.},{4.,-2.}});
     }
     void wheelEvent(QWheelEvent *event) override {

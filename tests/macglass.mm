@@ -14,14 +14,14 @@ bool checkMacGlass(QWidget *window,bool dark) {
         const bool enabled=!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency
                            &&!qEnvironmentVariableIsSet("QT_MAC_NO_CONTAINER_LAYER");
         QStringList expected;
-        if(enabled)expected={"queue","panel","footer"};
+        if(enabled)expected={"panel","footer"};
         for(NSView *host in root.subviews){
             for(NSView *view in host.subviews){
                 if(![view isKindOfClass:NSGlassEffectView.class])continue;
                 auto *glass=(NSGlassEffectView *)view;
                 const auto frame=[glass convertRect:glass.bounds toView:root];
                 if(![host.effectiveAppearance.name isEqualToString:dark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua]
-                    ||glass.hidden||glass.cornerRadius<=0||glass.style!=NSGlassEffectViewStyleClear)return false;
+                    ||glass.hidden||glass.cornerRadius<=0)return false;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
                 if(@available(macOS 27.0,*)){
                     if(bool(glass.effectIsInteractive)==bool(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion))
@@ -37,6 +37,8 @@ bool checkMacGlass(QWidget *window,bool dark) {
                     return NSEqualRects(frame,NSMakeRect(pos.x(),pos.y(),pane->width(),pane->height()));
                 });
                 if(index==expected.cend())return false;
+                const auto style=*index=="footer"?NSGlassEffectViewStyleClear:NSGlassEffectViewStyleRegular;
+                if(glass.style!=style)return false;
                 expected.erase(index);
             }
         }

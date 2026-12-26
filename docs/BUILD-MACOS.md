@@ -1,12 +1,12 @@
 # 在 Apple 芯片 Mac 上构建 Orange Encoder
 
-发布包面向 macOS 14.4 及以上的 arm64 机器，最低版本与 Qt 6.12.1 的官方框架一致。最终用户只需下载 [DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.1)。下文用于从源码构建，命令均在仓库根目录运行。
+发布包面向 macOS 14.4 及以上的 arm64 机器，最低版本与 Qt 6.12.1 的官方框架一致。最终用户只需下载 [DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.5.2)。下文用于从源码构建，命令均在仓库根目录运行。
 
 ## 准备环境
 
 需要 Xcode Command Line Tools（包含 Clang 和 Swift）、Python 3.9 及以上。可用 `xcode-select --install` 安装命令行工具。以下命令将其他依赖放在项目内。首次获取依赖需要网络。
 
-发布版使用 macOS 27.2 SDK。AppKit 玻璃层由 Objective-C++ 实现，编译时有 macOS 26 SDK 即可启用原生材质。macOS 27 SDK 增加了交互反馈接口。运行时按系统版本选择可用功能，部署目标仍为 14.4。旧 SDK 或离屏插件会使用 Qt 绘制的背景。
+发布版使用 macOS 27.2 SDK。AppKit 玻璃层由 Objective-C++ 实现，编译时有 macOS 26 SDK 即可启用原生材质。macOS 27 SDK 增加了交互反馈接口。运行时按系统版本选择可用功能，部署目标仍为 14.4。旧 SDK 或离屏插件会使用 Qt 绘制的玻璃。共享材质与折射计算在 `src/material.cpp`，本地背景在 `src/landscape.cpp`，原生层在 `src/macglass.mm`。
 
 ```bash
 python3 -m venv .tools/venv

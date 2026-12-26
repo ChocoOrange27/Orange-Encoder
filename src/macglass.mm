@@ -8,15 +8,34 @@
 // full screen still belong to Qt. Only the material lives in this underlay.
 @interface OEGlassBackdrop : NSView
 @property(nonatomic,strong) NSImageView *artwork;
+@property(nonatomic,strong) NSImageView *spill;
 @property(nonatomic,strong) NSMutableArray<NSView *> *panels;
 @end
 @implementation OEGlassBackdrop
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
+
+static OEGlassBackdrop *backdropFor(NSView *root){
+    for(NSView *view in root.subviews)
+        if([view isKindOfClass:OEGlassBackdrop.class])return (OEGlassBackdrop *)view;
+    return nil;
+}
+static NSImage *imageFor(const QImage &image){
+    if(image.isNull())return nil;
+    CGImageRef cg=image.toCGImage();
+    NSImage *result=[[NSImage alloc] initWithCGImage:cg size:NSZeroSize];
+    CGImageRelease(cg);
+    return result;
+}
 #endif
 
 namespace oe {
+bool reduceTransparency() {
+    return QGuiApplication::platformName()=="cocoa" &&
+           NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+}
+
 bool reduceGlassMotion() {
     return QGuiApplication::platformName()=="cocoa" &&
            NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
@@ -50,7 +69,15 @@ void GlassCanvas::prepareGlass() {
 #endif
 }
 
-bool GlassCanvas::syncGlass(qreal radius) {
+void GlassCanvas::syncSpill(){
+#if __has_include(<AppKit/NSGlassEffectView.h>)
+    if(!bar||!window()->windowHandle())return;
+    auto *host=backdropFor((__bridge NSView *)(void *)window()->winId());
+    host.spill.image=imageFor(spill);
+#endif
+}
+
+bool GlassCanvas::syncGlass() {
 #if __has_include(<AppKit/NSGlassEffectView.h>)
     if(!window()->testAttribute(Qt::WA_TranslucentBackground)||!window()->windowHandle())return false;
     if(@available(macOS 26.0,*)){
@@ -59,9 +86,7 @@ bool GlassCanvas::syncGlass(qreal radius) {
 #if QT_VERSION >= QT_VERSION_CHECK(6,9,0)
         root.window.titleVisibility=NSWindowTitleHidden;
 #endif
-        OEGlassBackdrop *host=nil;
-        for(NSView *view in root.subviews)
-            if([view isKindOfClass:OEGlassBackdrop.class]){ host=(OEGlassBackdrop *)view;break; }
+        auto *host=backdropFor(root);
         if(opaque){
             [host removeFromSuperview];
             return false;
@@ -76,6 +101,11 @@ bool GlassCanvas::syncGlass(qreal radius) {
             host.artwork.imageScaling=NSImageScaleAxesIndependently;
             host.artwork.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
             [host addSubview:host.artwork];
+            host.spill=[[NSImageView alloc] initWithFrame:NSZeroRect];
+            host.spill.imageScaling=NSImageScaleAxesIndependently;
+            host.spill.wantsLayer=YES;
+            host.spill.layer.masksToBounds=YES;
+            [host addSubview:host.spill];
             host.panels=[NSMutableArray array];
             [root addSubview:host positioned:NSWindowBelow relativeTo:nil];
             // Qt's raster backing store is a sibling inside the container layer.
@@ -85,12 +115,11 @@ bool GlassCanvas::syncGlass(qreal radius) {
         NSAppearance *appearance=[NSAppearance appearanceNamed:wasDark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
         if(!host.artwork.image||host.appearance!=appearance){
             host.appearance=appearance;
-            CGImageRef cg=art.toCGImage();
-            host.artwork.image=[[NSImage alloc] initWithCGImage:cg size:NSZeroSize];
-            CGImageRelease(cg);
+            host.artwork.image=imageFor(art);
         }
         int index=0;
-        for(const auto &pane:panes){
+        for(const auto &s:surfaces){
+            auto *pane=s.pane.data();
             if(!pane||pane->isHidden())continue;
             const auto g=pane->geometry();
             NSRect frame=NSMakeRect(g.x(),g.y(),g.width(),g.height());
@@ -100,10 +129,14 @@ bool GlassCanvas::syncGlass(qreal radius) {
                 glass.frame=frame;
             }else{
                 glass=[[NSGlassEffectView alloc] initWithFrame:frame];
-                glass.style=NSGlassEffectViewStyleClear;
-                glass.cornerRadius=radius;
                 [host.panels addObject:glass];
                 [host addSubview:glass];
+            }
+            glass.cornerRadius=s.radius();
+            glass.style=s.role==GlassRole::Bar?NSGlassEffectViewStyleClear:NSGlassEffectViewStyleRegular;
+            if(s.role==GlassRole::Bar){
+                host.spill.frame=frame;
+                host.spill.layer.cornerRadius=s.radius();
             }
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
             if(@available(macOS 27.0,*))glass.effectIsInteractive=!reduceGlassMotion();
@@ -116,8 +149,6 @@ bool GlassCanvas::syncGlass(qreal radius) {
         }
         return true;
     }
-#else
-    Q_UNUSED(radius)
 #endif
     return false;
 }

@@ -4,142 +4,127 @@
 
 namespace oe {
 namespace {
-QColor white(int alpha) { return {255,255,255,alpha}; }
-QColor shade(int alpha) { return {5,8,20,alpha}; }
-
-void light(QPainter &p,qreal x,qreal y,qreal rx,qreal ry,QColor color) {
-    p.save();
-    p.translate(x,y);
-    p.scale(rx,ry);
-    QRadialGradient radial(0,0,1);
-    radial.setColorAt(0,color);
-    color.setAlpha(0);
-    radial.setColorAt(1,color);
-    p.fillRect(QRectF(-1,-1,2,2),radial);
-    p.restore();
-}
-
-// A folded ribbon of warm and cool light, drawn once at a bounded resolution.
-// The darker upper part stays quiet behind the text and the thumbnails.
-QImage backdrop(bool dark) {
-    QImage image(1120,740,QImage::Format_RGB32);
-    QPainter p(&image);
-    p.setRenderHint(QPainter::Antialiasing);
-    QLinearGradient base(0,0,1080,680);
-    base.setColorAt(0,dark?"#181822":"#ffdfcb");
-    base.setColorAt(.46,dark?"#0d101b":"#e1e1fb");
-    base.setColorAt(1,dark?"#101828":"#b4d6ff");
-    p.fillRect(image.rect(),base);
-    light(p,25,-72,480,365,dark?QColor(202,87,27,136):QColor(255,173,98,116));
-    light(p,954,0,524,422,dark?QColor(84,112,228,137):QColor(100,155,254,145));
-    light(p,604,690,540,540,dark?QColor(88,53,192,205):QColor(173,128,255,165));
-    light(p,66,576,490,404,dark?QColor(239,76,30,137):QColor(255,159,71,113));
-    light(p,1050,678,484,348,dark?QColor(50,81,153,134):QColor(121,205,248,117));
-    QPainterPath arc;
-    arc.moveTo(412,-14);
-    arc.cubicTo(717,93,873,-64,1140,233);
-    arc.lineTo(1140,-14);
-    arc.closeSubpath();
-    QLinearGradient lightBand(455,-20,1100,104);
-    lightBand.setColorAt(0,white(0));
-    lightBand.setColorAt(.42,dark?QColor(168,163,255,83):white(180));
-    lightBand.setColorAt(.75,dark?QColor(160,197,255,35):white(70));
-    lightBand.setColorAt(1,white(0));
-    p.fillPath(arc,lightBand);
-    p.setPen(QPen(lightBand,1.5));p.drawPath(arc);
-    for(int i=0;i<3;++i){
-        QPainterPath wave;
-        wave.moveTo(-12,262+i*81);
-        wave.cubicTo(202,406+i*78,295,731-i*13,563,554+i*39);
-        wave.cubicTo(789,421+i*31,879,295+i*83,1132,448+i*122);
-        wave.lineTo(1132,752);wave.lineTo(-12,752);wave.closeSubpath();
-        QLinearGradient silk(0,0,1040,0);
-        silk.setColorAt(0,QColor("#ff8234"));
-        silk.setColorAt(.20,QColor("#ff5029"));
-        silk.setColorAt(.42,QColor("#dc677a"));
-        silk.setColorAt(.61,QColor("#8663f7"));
-        silk.setColorAt(1,QColor("#518de8"));
-        p.setOpacity((dark?.40:.28)+i*.033);
-        p.fillPath(wave,silk);
-        p.setOpacity(.25);
-        p.setPen(QPen(QBrush(silk),12.));
-        p.drawPath(wave);
-        p.setOpacity(.58);
-        p.setPen(QPen(white(127),1.3));p.drawPath(wave);
-    }
-    p.setOpacity(1);
-    QPainterPath sweep;
-    sweep.moveTo(-3,527);sweep.cubicTo(249,714,335,637,551,602);
-    sweep.cubicTo(791,563,820,756,1123,545);
-    sweep.lineTo(1123,741);sweep.lineTo(-3,741);sweep.closeSubpath();
-    QLinearGradient silk(0,580,0,755);
-    silk.setColorAt(0,dark?QColor(20,19,39,8):white(145));
-    silk.setColorAt(1,dark?QColor(12,16,29,232):white(2));
-    p.fillPath(sweep,silk);
-    p.setPen(QPen(white(dark?39:145),1.1));p.drawPath(sweep);
-    light(p,112,562,314,205,dark?QColor(255,109,19,112):QColor(255,200,87,126));
-    light(p,965,486,380,140,dark?QColor(73,121,255,85):QColor(114,179,255,75));
-    return image;
-}
-
-// A small separable blur keeps the curved highlights smooth, including on
-// scaled displays. Work is fixed at 280 x 185, independent of the window.
-QImage diffuse(const QImage &source) {
-    QImage image=source.scaled(280,185,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
-    QImage next(image.size(),QImage::Format_RGB32);
-    for(int pass=0;pass<2;++pass){
-        for(int y=0;y<image.height();++y){
-            auto *line=reinterpret_cast<QRgb*>(next.scanLine(y));
-            for(int x=0;x<image.width();++x){
-                int r=0,g=0,b=0;
-                for(int i=-3;i<=3;++i){
-                    const int weight=4-qAbs(i);
-                    const QRgb sample=image.pixel(qBound(0,x+(pass?0:i),image.width()-1),
-                                                  qBound(0,y+(pass?i:0),image.height()-1));
-                    r+=weight*qRed(sample);g+=weight*qGreen(sample);b+=weight*qBlue(sample);
-                }
-                line[x]=qRgb((r+8)/16,(g+8)/16,(b+8)/16);
-            }
-        }
-        image.swap(next);
-    }
-    return image;
-}
-
-void rim(QPainter &p,const QRectF &r,qreal radius,bool dark) {
-    QLinearGradient edge(r.topLeft(),r.bottomRight());
-    edge.setColorAt(0,white(dark?205:255));
-    edge.setColorAt(.26,white(dark?60:186));
-    edge.setColorAt(.65,white(dark?38:118));
-    edge.setColorAt(1,white(dark?143:255));
-    p.setBrush(Qt::NoBrush);p.setPen(QPen(QBrush(edge),1.1));
-    p.drawRoundedRect(r,radius,radius);
-    QLinearGradient sheen(r.topLeft(),r.bottomLeft());
-    sheen.setColorAt(0,white(dark?44:149));
-    sheen.setColorAt(.055,white(0));
-    sheen.setColorAt(.91,shade(0));sheen.setColorAt(1,shade(dark?22:10));
-    p.setPen(QPen(QBrush(sheen),1.4));p.drawRoundedRect(r.adjusted(1,1,-1,-1),radius-1,radius-1);
-}
-constexpr qreal paneRadius=23;
-constexpr int glintSize=145;
+constexpr int glintSize=140;
 QRect reflectionArea(QPointF at) {
     return QRect(at.toPoint()-QPoint(glintSize,glintSize),QSize(glintSize*2+1,glintSize*2+1));
 }
+void shadow(QPainter &p,const QRectF &surface,qreal radius,bool dark) {
+    p.save();
+    QPainterPath outside;outside.addRect(surface.adjusted(-12,-12,12,16));
+    outside.addRoundedRect(surface,radius,radius);
+    p.setClipPath(outside,Qt::IntersectClip);
+    p.setPen(Qt::NoPen);
+    for(int i=10;i>=1;--i){
+        p.setBrush(QColor(6,17,30,(dark?9:6)*(11-i)/10));
+        p.drawRoundedRect(surface.adjusted(-i,3-i,i,3+i),radius+i,radius+i);
+    }
+    p.restore();
+}
+// Only soften an edge if the queue continues beyond it. Two narrow strips
+// avoid an offscreen copy of the whole scrolling list on every wheel event.
+class QueueEdge final : public QWidget {
+public:
+    QueueEdge(QScrollArea *area,bool atBottom):QWidget(area->viewport()),bottom(atBottom){
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        parentWidget()->installEventFilter(this);
+        auto *scroll=area->verticalScrollBar();
+        auto refresh=[this,scroll]{
+            setVisible(!reduceTransparency()&&(bottom?scroll->value()<scroll->maximum():
+                                                     scroll->value()>scroll->minimum()));
+        };
+        connect(scroll,&QScrollBar::rangeChanged,this,refresh);
+        connect(scroll,&QScrollBar::valueChanged,this,refresh);
+        position();refresh();
+    }
+private:
+    bool bottom;
+    void position(){
+        const int h=bottom?22:14;
+        setGeometry(0,bottom?parentWidget()->height()-h:0,parentWidget()->width(),h);
+    }
+    bool eventFilter(QObject *,QEvent *e) override {
+        if(e->type()==QEvent::Resize)position();
+        return false;
+    }
+    void paintEvent(QPaintEvent *) override {
+        const auto scene=GlassCanvas::sample(this,rect());
+        if(scene.isNull()||reduceTransparency())return;
+        QImage strip(size()*qMin(2.,devicePixelRatioF()),QImage::Format_ARGB32_Premultiplied);
+        strip.fill(Qt::transparent);
+        QPainter edge(&strip);
+        edge.scale(qreal(strip.width())/width(),qreal(strip.height())/height());
+        edge.setRenderHint(QPainter::SmoothPixmapTransform);
+        edge.drawImage(rect().adjusted(-12,-12,12,12),scene);
+        edge.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        QLinearGradient fade(0,bottom?0:height(),0,bottom?height():0);
+        fade.setColorAt(0,Qt::transparent);fade.setColorAt(.5,QColor(0,0,0,52));
+        fade.setColorAt(1,Qt::black);edge.fillRect(rect(),fade);edge.end();
+        QPainter(this).drawImage(rect(),strip);
+    }
+};
 } // namespace
 
 #ifndef Q_OS_MACOS
-bool reduceGlassMotion() { return false; }
+bool reduceGlassMotion(){return false;}
+bool reduceTransparency(){return false;}
 #endif
 
 GlassCanvas::GlassCanvas(QWidget *parent):QWidget(parent) {
 #ifdef Q_OS_MACOS
     prepareGlass();
 #endif
+    glint.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&glint,&QVariantAnimation::valueChanged,this,[this]{update(reflectionArea(pointer));});
 }
-void GlassCanvas::frost(QWidget *pane) {
-    panes.append(pane);
+void GlassCanvas::addSurface(QWidget *pane,GlassRole role){
+    surfaces.append(Surface{pane,role});
+    if(role==GlassRole::Bar)bar=pane;
     pane->setAttribute(Qt::WA_Hover);
     pane->installEventFilter(this);
+}
+void GlassCanvas::followQueue(QScrollArea *area){
+    queue=area;
+    new QueueEdge(area,false);
+    new QueueEdge(area,true);
+    auto *scroll=area->verticalScrollBar();
+    connect(scroll,&QScrollBar::valueChanged,this,&GlassCanvas::scheduleSpill);
+    connect(scroll,&QScrollBar::rangeChanged,this,&GlassCanvas::scheduleSpill);
+}
+void GlassCanvas::scheduleSpill(){
+    if(spillPending)return;
+    spillPending=true;
+    QTimer::singleShot(0,this,&GlassCanvas::refreshSpill);
+}
+void GlassCanvas::refreshSpill(){
+    spillPending=false;
+    if(!queue||!bar)return;
+    // Continue the clipped queue into the colour layer *under* the bar.
+    // Only render the narrow strip crossing it, at half resolution, then
+    // scatter the colours enough that no filename competes with the controls.
+    auto *rows=queue->widget();
+    const QRect area(rows->mapFrom(this,bar->pos()),bar->size());
+    auto source=area.intersected(rows->rect());
+    if(opaque||!queue->isVisible()||source.isEmpty()){
+        if(spill.isNull())return;
+        spill={};
+    }else{
+        QImage strip(bar->size()/2,QImage::Format_ARGB32_Premultiplied);
+        strip.fill(Qt::transparent);
+        QPainter paint(&strip);
+        paint.scale(.5,.5);
+        rows->render(&paint,source.topLeft()-area.topLeft(),source,QWidget::DrawChildren);
+        paint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        QLinearGradient fade(0,0,0,bar->height());
+        fade.setColorAt(0,QColor(0,0,0,152));
+        fade.setColorAt(1,Qt::transparent);
+        paint.fillRect(bar->rect(),fade);
+        paint.end();
+        spill=strip.scaled(bar->size()/7,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+    }
+#ifdef Q_OS_MACOS
+    if(nativeActive)syncSpill();
+#endif
+    update(bar->geometry());
 }
 bool GlassCanvas::eventFilter(QObject *object,QEvent *event) {
     auto *pane=static_cast<QWidget *>(object);
@@ -149,14 +134,19 @@ bool GlassCanvas::eventFilter(QObject *object,QEvent *event) {
     case QEvent::HoverEnter: case QEvent::HoverMove:
         if(opaque||reduceGlassMotion())break;
         if(hovered)update(reflectionArea(pointer));
+        if(hovered!=pane||event->type()==QEvent::HoverEnter){
+            glint.stop();
+            glint.setStartValue(hovered==pane?glint.currentValue().toReal():0.);
+            glint.setEndValue(1.);glint.setDuration(140);glint.start();
+        }
         hovered=pane;
         pointer=static_cast<QHoverEvent*>(event)->position()+pane->pos();
         update(reflectionArea(pointer));
         break;
     case QEvent::HoverLeave:
         if(hovered==pane){
-            hovered.clear();
-            update(reflectionArea(pointer));
+            glint.stop();glint.setStartValue(glint.currentValue());
+            glint.setEndValue(0.);glint.setDuration(210);glint.start();
         }
         break;
     default:break;
@@ -164,64 +154,50 @@ bool GlassCanvas::eventFilter(QObject *object,QEvent *event) {
     return QWidget::eventFilter(object,event);
 }
 
+// Read in artwork coordinates, never from the desktop or a previous frame.
+// This keeps a moving lens registered to the same point in the scene.
+QImage GlassCanvas::sample(const QWidget *widget,const QRectF &rect){
+    auto *canvas=widget;
+    while(canvas&&!dynamic_cast<const GlassCanvas*>(canvas))canvas=canvas->parentWidget();
+    if(!canvas)return {};
+    const auto &scene=static_cast<const GlassCanvas*>(canvas)->art;
+    if(scene.isNull()||canvas->size().isEmpty())return {};
+    auto area=rect.adjusted(-12,-12,12,12).translated(widget->mapTo(canvas,QPoint()));
+    const auto sx=qreal(scene.width())/canvas->width(),sy=qreal(scene.height())/canvas->height();
+    return scene.copy(QRectF(area.x()*sx,area.y()*sy,area.width()*sx,area.height()*sy).toRect());
+}
+
 QPixmap GlassCanvas::render(bool native) const {
-    const bool dark=wasDark;
-    const auto frost=native||opaque?QImage():diffuse(art);
-    // Cap the extra backing store on large, high-DPI displays.
     const auto dpr=qMin(devicePixelRatioF(),qSqrt(2500000./qMax(1.,qreal(width())*height())));
     QPixmap buffer((size()*dpr).expandedTo(QSize(1,1)));
-    buffer.setDevicePixelRatio(dpr);
-    buffer.fill(Qt::transparent);
+    buffer.setDevicePixelRatio(dpr);buffer.fill(Qt::transparent);
     QPainter p(&buffer);
     p.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
-    const QRectF entire(rect());
-    if(!native)p.drawImage(entire,art);
-    for(const auto &pane:panes){
-        if(!pane||pane->isHidden())continue;
-        const QRectF surface=QRectF(pane->geometry()).adjusted(.65,.65,-.65,-.65);
-        constexpr qreal radius=paneRadius-.65;
-        QPainterPath mask;mask.addRoundedRect(surface,radius,radius);
-        p.save();
-        p.setPen(Qt::NoPen);
-        if(native){
-            QPainterPath outside;outside.addRect(entire);outside.addPath(mask);
-            p.setClipPath(outside);
-        }
-        p.setBrush(shade(dark?(native?4:7):3));
-        for(int i=10;i>=1;--i)
-            p.drawRoundedRect(surface.adjusted(-i,4-i,i,4+i),radius+i,radius+i);
+    if(!native)p.drawImage(rect(),art);
+    for(const auto &s:surfaces){
+        if(!s.pane||s.pane->isHidden())continue;
+        const QRectF bounds(s.pane->geometry());
         if(!native){
-            if(opaque){
-                p.fillPath(mask,QColor(dark?"#212431":"#fafaff"));
-                p.restore();
-                rim(p,surface,radius,dark);
-                continue;
-            }
-            // Increase the displacement towards the curved lip, centred on
-            // each pane so neighbouring edges bend the same ribbon oppositely.
-            for(qreal inset:{0.,2.,5.}){
-                const qreal magnify=1.+(7.-inset)*.019;
-                const QPointF offset=surface.center()*(1.-magnify);
-                QPainterPath inside;
-                inside.addRoundedRect(surface.adjusted(inset,inset,-inset,-inset),radius-inset,radius-inset);
-                p.setClipPath(inside);
-                p.drawImage(QRectF(offset,entire.size()*magnify),inset==0.?art:frost);
+            shadow(p,bounds,s.radius(),wasDark);
+            paintGlass(p,bounds,s.radius(),s.role,opaque?QImage():sample(this,bounds));
+        }else if(s.role==GlassRole::Bar){
+            // Clear glass leaves the underlying colours intact. A small
+            // exposure correction keeps the output path readable over water.
+            p.setPen(Qt::NoPen);
+            p.setBrush(wasDark?QColor(5,22,37,76):QColor(245,251,255,92));
+            p.drawRoundedRect(bounds,s.radius(),s.radius());
+        }else{
+            // The inspector receives a short reflection from each side.
+            // Let the system draw the remaining silhouette and shadow.
+            p.setBrush(Qt::NoBrush);
+            for(auto corner:{bounds.topLeft(),bounds.bottomRight()}){
+                QRadialGradient shine(corner,110);
+                shine.setColorAt(0,QColor(233,248,255,wasDark?108:156));
+                shine.setColorAt(1,QColor(233,248,255,0));
+                p.setPen(QPen(QBrush(shine),1.1));
+                p.drawRoundedRect(bounds.adjusted(.6,.6,-.6,-.6),s.radius()-.6,s.radius()-.6);
             }
         }
-        p.setClipPath(mask);
-        QLinearGradient body(surface.topLeft(),surface.bottomLeft());
-        const bool wide=pane->objectName()=="queue";
-        body.setColorAt(0,dark?QColor(27,28,47,native?(wide?40:86):96):white(native?18:87));
-        body.setColorAt(.55,dark?QColor(15,18,35,native?(wide?69:114):119):white(native?37:100));
-        body.setColorAt(1,dark?QColor(13,13,32,wide?76:147):white(wide?28:94));
-        p.fillPath(mask,body);
-        light(p,surface.left()+30,surface.top()-25,275,150,white(dark?22:94));
-        QLinearGradient bounce(surface.bottomLeft(),surface.bottomLeft()-QPointF(0,13));
-        bounce.setColorAt(0,white(dark?47:156));bounce.setColorAt(.3,white(dark?9:35));
-        bounce.setColorAt(1,white(0));
-        p.fillPath(mask,bounce);
-        p.restore();
-        rim(p,surface,radius,dark);
     }
     return buffer;
 }
@@ -229,62 +205,54 @@ void GlassCanvas::paintEvent(QPaintEvent *) {
     const bool themeChanged=art.isNull()||wasDark!=darkMode();
     if(themeChanged){
         wasDark=darkMode();
-        art=backdrop(wasDark);
-        art.setColorSpace(QColorSpace::SRgb);
+        art=landscape(wasDark);
     }
     if(cache.isNull()||themeChanged||screenScale!=devicePixelRatioF()||cachedSize!=size()){
         screenScale=devicePixelRatioF();
         cachedSize=size();
 #ifdef Q_OS_MACOS
-        nativeActive=syncGlass(paneRadius);
+        nativeActive=syncGlass();
 #endif
         cache=render(nativeActive);
+        scheduleSpill();
     }
-    // A QWidget render target (e.g. a regression screenshot) has no NSView.
     const auto *target=redirected(nullptr);
     const bool snapshot=nativeActive&&target&&target->devType()==QInternal::Pixmap;
     QPainter p(this);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     if(nativeActive&&!snapshot)p.setCompositionMode(QPainter::CompositionMode_Source);
     p.drawPixmap(rect(),snapshot?render(false):cache);
-    if(!hovered)return;
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    p.setRenderHint(QPainter::Antialiasing);
-    QRadialGradient glint(pointer,glintSize);
-    glint.setColorAt(0,white(wasDark?25:66));
-    glint.setColorAt(1,white(0));
-    p.setBrush(glint);
-    glint.setColorAt(0,white(235));
-    p.setPen(QPen(QBrush(glint),2.2));
-    p.drawRoundedRect(QRectF(hovered->geometry()).adjusted(1.2,1.2,-1.2,-1.2),paneRadius-1.2,paneRadius-1.2);
-}
-
-void drawLens(QPainter &p,const QRectF &r,qreal radius,bool amber) {
-    const bool dark=darkMode();
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(shade(dark?58:16));
-    p.drawRoundedRect(r.translated(0,1.5),radius,radius);
-    QLinearGradient g(r.topLeft(),r.bottomLeft());
-    if(amber){
-        g.setColorAt(0,QColor("#ffca88"));g.setColorAt(.27,QColor("#ff9f47"));
-        g.setColorAt(.72,QColor("#ff7720"));g.setColorAt(1,QColor("#ffa958"));
-    } else {
-        g.setColorAt(0,white(dark?84:251));g.setColorAt(.54,white(dark?30:147));g.setColorAt(1,white(dark?58:228));
+    if((!nativeActive||snapshot)&&!spill.isNull()&&bar&&!opaque){
+        p.save();
+        QPainterPath mask;mask.addRoundedRect(bar->geometry(),bar->height()*.5,bar->height()*.5);
+        p.setClipPath(mask,Qt::IntersectClip);
+        p.setOpacity(.58);p.drawImage(bar->geometry(),spill);
+        p.restore();
     }
-    p.setBrush(g);p.drawRoundedRect(r,radius,radius);
-    rim(p,r,radius,dark);
-    p.restore();
+    if(!hovered||!hovered->isVisible()||glint.currentValue().toReal()<=0)return;
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setOpacity(glint.currentValue().toReal());
+    QRadialGradient light(pointer,glintSize);
+    light.setColorAt(0,QColor(245,252,255,wasDark?15:33));
+    light.setColorAt(1,QColor(245,252,255,0));
+    p.setBrush(light);
+    light.setColorAt(0,QColor(245,252,255,145));
+    p.setPen(QPen(QBrush(light),1.25));
+    for(const auto &s:surfaces){
+        if(s.pane==hovered){
+            p.drawRoundedRect(QRectF(hovered->geometry()).adjusted(.8,.8,-.8,-.8),s.radius()-.8,s.radius()-.8);
+            break;
+        }
+    }
 }
 
 Segments::Segments(bool icons):group(new QButtonGroup(this)),compact(icons) {
     setObjectName(icons?"appearance":"segments");
     auto *row=new QHBoxLayout(this);
     row->setContentsMargins(3,3,3,3);row->setSpacing(0);
-    motion.setDuration(225);
-    QEasingCurve spring(QEasingCurve::OutBack);
-    spring.setOvershoot(.47);
+    motion.setDuration(265);
+    QEasingCurve spring(QEasingCurve::OutBack);spring.setOvershoot(.4);
     motion.setEasingCurve(spring);
     connect(&motion,&QVariantAnimation::valueChanged,this,[this](const QVariant &v){
         current=v.toRectF();update();
@@ -294,6 +262,8 @@ void Segments::add(QPushButton *item,int id) {
     item->setCheckable(true);
     group->addButton(item,id);
     static_cast<QHBoxLayout*>(layout())->addWidget(item,1);
+    connect(item,&QPushButton::pressed,this,[this]{response.setPressed(true);});
+    connect(item,&QPushButton::released,this,[this]{response.setPressed(false);});
     connect(item,&QPushButton::toggled,this,[this,item](bool selected){
         if(!selected)return;
         motion.stop();
@@ -307,74 +277,63 @@ void Segments::add(QPushButton *item,int id) {
 void Segments::paintEvent(QPaintEvent *) {
     QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
     const qreal radius=height()/2.;
-    p.setPen(QPen(white(darkMode()?22:160),1));
-    p.setBrush(shade(darkMode()?98:18));
-    p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),radius,radius);
+    p.setPen(Qt::NoPen);
+    p.setBrush(darkMode()?QColor(3,13,26,95):QColor(36,60,91,29));
+    p.drawRoundedRect(QRectF(rect()),radius,radius);
     auto *checked=group->checkedButton();
     if(!checked)return;
-    if(motion.state()!=QAbstractAnimation::Running)current=checked->geometry();
-    drawLens(p,current.adjusted(.5,.5,-.5,-.5),radius-3.5,compact);
+    const bool moving=motion.state()==QAbstractAnimation::Running;
+    if(!moving)current=checked->geometry();
+    // Stretch along the direction of travel and recover as the lens settles.
+    qreal stretch=moving?qSin(3.141592653589793*motion.currentTime()/motion.duration())*(compact?3.:7.):0.;
+    const auto squash=response.press()*1.35;
+    QRectF lens=current.adjusted(-stretch+squash,squash,stretch-squash,-squash);
+    lens.moveLeft(qBound(1.,lens.left(),qMax(1.,width()-lens.width()-1)));
+    paintGlass(p,lens,lens.height()*.5,compact?GlassRole::Accent:GlassRole::Selection,
+               {},response.focus(),response.hover(),response.press());
 }
 
 namespace {
-// The empty state is a small, resolution-independent stack of film and glass.
+// The play disc is a lens over two offset film frames. Sample the *same*
+// stack for the disc so the frames bend where they cross its edge.
 class FilmArt final : public QWidget {
 public:
-    FilmArt() {setFixedSize(302,174);}
+    FilmArt(){setFixedSize(200,133);}
     void paintEvent(QPaintEvent *) override {
-        const bool dark=darkMode();
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.translate(151,86);
-        light(p,4,-3,148,83,QColor(255,116,28,dark?100:85));
-        light(p,0,65,104,13,QColor(48,14,21,dark?122:44));
-        auto layer=[&](int x,int y,qreal angle,QColor a,QColor b){
-            p.save();
-            p.translate(x,y);p.rotate(angle);
-            QRectF r(-73,-46,146,92);
-            QLinearGradient fill(r.topLeft(),r.bottomRight());
-            fill.setColorAt(0,a);fill.setColorAt(1,b);
-            p.setBrush(fill);p.setPen(Qt::NoPen);p.drawRoundedRect(r,17,17);
-            rim(p,r,17,dark);
-            p.setBrush(white(167));p.setPen(Qt::NoPen);
-            for(int i=-5;i<=5;++i)p.drawRoundedRect(QRectF(11*i-3,-39,6,4),1.3,1.3);
+        const qreal dpr=devicePixelRatioF();
+        QImage stack(size()*dpr,QImage::Format_ARGB32_Premultiplied);
+        stack.setDevicePixelRatio(dpr);stack.fill(Qt::transparent);
+        QPainter p(&stack);p.setRenderHint(QPainter::Antialiasing);
+        p.translate(100,67);
+        auto frame=[&](int x,int y,qreal angle,QColor start,QColor end){
+            p.save();p.translate(x,y);p.rotate(angle);
+            QLinearGradient film(-50,-38,29,44);
+            film.setColorAt(0,start);film.setColorAt(1,end);
+            p.setBrush(film);p.setPen(Qt::NoPen);
+            p.drawRoundedRect(QRectF(-50,-36,100,72),15,15);
+            p.setBrush(QColor(255,250,228,171));
+            for(int j=-3;j<=3;++j)p.drawRoundedRect(QRectF(j*11-2.5,-30,5,3.5),1,1);
             p.restore();
         };
-        layer(-18,-7,-17,QColor("#ffbb61"),QColor("#f5521b"));
-        layer(20,-5,14,QColor("#ffd490"),QColor("#ff621e"));
-        p.translate(0,9);
-        const QRectF frame(-81,-48,162,100);
-        p.setPen(Qt::NoPen);
-        for(int i=10;i>0;--i){
-            p.setBrush(QColor(103,40,12,7));
-            p.drawRoundedRect(frame.adjusted(-i*.6,2-i*.4,i*.6,2+i*.7),21+i*.6,21+i*.6);
+        frame(-14,-5,-14,QColor("#ffde99"),QColor("#f08728"));
+        frame(14,-3,12,QColor("#ffb556"),QColor("#e34711"));
+        p.end();
+        QPainter face(this);face.setRenderHint(QPainter::Antialiasing);
+        face.drawImage(QPointF(),stack);
+        QRectF disc(60,36,80,80);
+        shadow(face,disc,40,darkMode());
+        auto behind=GlassCanvas::sample(this,disc);
+        if(!behind.isNull()){
+            QPainter scene(&behind);
+            scene.drawImage(QRectF(behind.rect()),stack,QRectF(48*dpr,24*dpr,104*dpr,104*dpr));
         }
-        QPainterPath film;film.addRoundedRect(frame,21,21);
-        p.save();p.setClipPath(film);
-        QLinearGradient orange(-75,-52,29,68);
-        orange.setColorAt(0,QColor(255,216,133,221));orange.setColorAt(.36,QColor(255,157,48,232));
-        orange.setColorAt(.8,QColor("#ff6917"));orange.setColorAt(1,QColor("#eb3811"));
-        p.fillPath(film,orange);
-        QPainterPath wave;
-        wave.moveTo(-89,-16);wave.cubicTo(-35,-22,-19,53,89,-18);
-        wave.lineTo(89,69);wave.lineTo(-89,69);wave.closeSubpath();
-        QLinearGradient reflected(-48,-12,11,57);
-        reflected.setColorAt(0,QColor("#ff8f18"));reflected.setColorAt(.78,QColor("#f8450f"));
-        reflected.setColorAt(1,QColor("#ff9552"));
-        p.fillPath(wave,reflected);
-        light(p,76,32,86,81,QColor(255,187,34,225));
-        light(p,-67,-45,105,65,white(109));
-        p.restore();
-        rim(p,frame,21,false);
-        p.setPen(QPen(white(122),1.6));p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(frame.adjusted(3,3,-3,-3),18,18);
+        paintGlass(face,disc,40,GlassRole::Capsule,behind);
         QPainterPath play;
-        play.moveTo(-14,-16);play.quadTo(-14,-26,-5,-21);play.lineTo(23,-4);
-        play.quadTo(31,1,23,6);play.lineTo(-5,23);play.quadTo(-14,28,-14,18);play.closeSubpath();
-        for(int i=6;i>0;--i)p.fillPath(play.translated(0,i),QColor(124,35,3,16));
-        QLinearGradient face(-5,-21,9,21);
-        face.setColorAt(0,white(255));face.setColorAt(.67,white(201));face.setColorAt(1,white(244));
-        p.fillPath(play,face);p.setPen(QPen(Qt::white,1.3));p.drawPath(play);
+        play.moveTo(91,59);play.quadTo(88,58,88,63);play.lineTo(88,89);
+        play.quadTo(88,94,93,92);play.lineTo(116,79);
+        play.quadTo(121,76,116,73);play.lineTo(91,59);play.closeSubpath();
+        face.fillPath(play.translated(0,1),QColor(110,42,4,65));
+        face.fillPath(play,reduceTransparency()&&!darkMode()?QColor("#b44508"):QColor(Qt::white));
     }
 };
 } // namespace
