@@ -97,6 +97,52 @@ int main(int argc, char **argv) {
         CHECK(!candidates(m,o).isEmpty());
         CHECK(commandFor(m,o,candidates(m,o).last(),"out").error.isEmpty());
     }
+#ifdef Q_OS_MACOS
+    {
+        auto argument=[](const Command &cmd,const QString &key) {
+            const auto i=cmd.args.indexOf(key);
+            return i<0?QString():cmd.args.value(i+1);
+        };
+        Options vt;
+        const QString avc="h264_videotoolbox", hevc="hevc_videotoolbox";
+#ifdef Q_PROCESSOR_ARM_64
+        CHECK(candidates(m,vt)==QStringList({avc,"libx264"}));
+        vt.device="videotoolbox";
+        CHECK(candidates(m,vt)==QStringList{avc});
+        int previous=0;
+        for(int q:{34,28,22,18,14}){
+            vt.quality=q;
+            const auto cmd=commandFor(m,vt,avc,"out");
+            const int value=argument(cmd,"-q:v").toInt();
+            CHECK(value>previous&&value<=100&&!cmd.args.contains("-b:v"));
+            previous=value;
+        }
+#else
+        CHECK(candidates(m,vt)==QStringList{"libx264"});
+#endif
+        vt.mode=Mode::Bitrate;vt.bitrate=750;vt.speed=0;
+        const auto fast=commandFor(m,vt,avc,"out");
+        CHECK(argument(fast,"-b:v")=="750k"&&!fast.args.contains("-q:v"));
+        CHECK(argument(fast,"-prio_speed")=="1");
+        vt.depth=10;
+        CHECK(!commandFor(m,vt,avc,"out").error.isEmpty());
+        vt.device="auto";vt.codec="hevc";vt.format="mov";vt.speed=2;
+        const auto deep=commandFor(m,vt,hevc,"out");
+        CHECK(argument(deep,"-pix_fmt")=="p010le"&&argument(deep,"-profile:v")=="main10");
+        CHECK(argument(deep,"-tag:v")=="hvc1"&&argument(deep,"-prio_speed")=="0");
+        vt.chroma="422";
+        CHECK(candidates(m,vt)==QStringList({hevc,"libx265"}));
+        const auto studio=commandFor(m,vt,hevc,"out");
+        CHECK(argument(studio,"-pix_fmt")=="p210le"&&argument(studio,"-profile:v")=="main42210");
+        vt.depth=8;
+        CHECK(candidates(m,vt)==QStringList{"libx265"});
+        auto av1=fromPreset(4);
+        CHECK(candidates(m,av1)==QStringList{"libsvtav1"});
+        const auto autoSize=estimateSize(m,av1);
+        av1.device="cpu";
+        CHECK(autoSize.valid()&&autoSize.expected==estimateSize(m,av1).expected);
+    }
+#endif
     QTemporaryDir d;
     CHECK(d.isValid());
     QFile original(d.filePath("视频.mp4"));
@@ -122,7 +168,10 @@ int main(int argc, char **argv) {
         for(const auto &s:real->subtitles) o.subtitles<<s.index;
     }
     if (argc>=6 && app.arguments()[5]=="size") {o.mode=Mode::Size;o.targetMB=1;}
-    if (argc>=6 && app.arguments()[5]=="deep") {o.depth=10;o.height=240;o.fps=24;o.matrix="bt709";o.gop=24;}
+    if (argc>=6 && (app.arguments()[5]=="deep" || app.arguments()[5]=="deep422")) {
+        o.depth=10;o.height=240;o.fps=24;o.matrix="bt709";o.gop=24;
+        if (app.arguments()[5]=="deep422") o.chroma="422";
+    }
     if (argc>=6 && app.arguments()[5]=="mov") o.format="mov";
     if (argc>=6 && app.arguments()[5]=="mkv") o.format="mkv";
     if (argc>=6 && app.arguments()[5]=="copy") {o.codec="copy";o.audioCodec="copy";}

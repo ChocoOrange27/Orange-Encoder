@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Windows integration tests. Use fresh synthetic inputs, never a user's videos."""
+"""Test a deployed Windows directory or macOS bundle with fresh synthetic inputs."""
 import argparse
 import hashlib
 import json
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,39 +18,109 @@ def verify(condition, note):
         raise RuntimeError(note)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, default=ROOT / "build")
-    parser.add_argument("--qt-root", type=Path, default=Path("C:/msys64/ucrt64"))
-    parser.add_argument("--portable", type=Path, required=True, help="Unpacked portable directory")
-    parser.add_argument("--hardware", action="store_true", help="Also require NVENC and Quick Sync")
-    parser.add_argument("--out", type=Path, help="New empty directory for samples and reports")
-    args = parser.parse_args()
-    base = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="orange-smoke-"))
-    base.mkdir(parents=True, exist_ok=True)
-    verify(not any(base.iterdir()), "Use an empty output directory")
+def prepare_macos(args, base, env):
+    app = base / "离线测试 环境" / args.app.name
+    # Preserve versioned framework symlinks. Verify the unmodified copy before
+    # adding test executables, which intentionally invalidates this copy's seal.
+    shutil.copytree(args.app.resolve(), app, symlinks=True)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
+    contents = app / "Contents"
+    env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", QT_QPA_PLATFORM="cocoa" if args.cocoa else "offscreen")
+    if not args.cocoa:
+        # This auxiliary executable isn't CFBundleExecutable. When Launch Services
+        # is unavailable Qt may not find its bundle prefix in headless sessions.
+        env["QT_PLUGIN_PATH"] = str(contents / "PlugIns")
+    for platform in {"cocoa", env["QT_QPA_PLATFORM"]}:
+        plugin = contents / "PlugIns/platforms" / f"libq{platform}.dylib"
+        verify(plugin.is_file(), f"Missing Qt platform plugin: {plugin}")
+    cli, gui = (Path(shutil.copy2(args.build / name, contents / "MacOS"))
+                for name in ("orange_tests", "orange_ui_tests"))
+    engine = contents / "Helpers/engine"
+    return cli, gui, engine / "ffmpeg", engine / "ffprobe"
+
+
+def prepare_windows(args, base, env):
     app = base / "离线测试 环境"
     shutil.copytree(args.portable.resolve(), app)
-    # No external FFmpeg, Qt or MSYS2 binaries on PATH. Add only the offscreen test plugin.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("QT_")}
-    env.update(PATH=os.path.join(os.environ["SystemRoot"], "System32"), QT_QPA_PLATFORM="offscreen",
-               QT_FORCE_STDERR_LOGGING="1")
-    verify(not shutil.which("ffmpeg.exe", path=env["PATH"]), "Unexpected system ffmpeg")
+    env.update(PATH=os.path.join(os.environ["SystemRoot"], "System32"), QT_QPA_PLATFORM="offscreen")
     plugins = args.qt_root / "share/qt6/plugins"
     shutil.copy2(plugins / "platforms/qoffscreen.dll", app / "plugins/platforms")
     cli = Path(shutil.copy2(args.build / "orange_tests.exe", app))
     gui = Path(shutil.copy2(args.build / "orange_ui_tests.exe", app))
-    encoder, probe = (app / "engine" / name for name in ("ffmpeg.exe", "ffprobe.exe"))
+    return cli, gui, app / "engine/ffmpeg.exe", app / "engine/ffprobe.exe"
+
+
+def check_fallback(encoder, cli, source, out, run, check):
+    # Simulate VideoToolbox being unavailable even on Macs with working hardware.
+    # The shell shim is used only in the disposable test copy.
+    original = encoder.with_name("ffmpeg.real")
+    attempts = encoder.with_name("ffmpeg.attempts")
+    encoder.rename(original)
+    try:
+        encoder.write_text("""#!/bin/sh
+for arg do
+    case "$arg" in
+        h264_videotoolbox)
+            echo "$arg" >> "$0.attempts"
+            # Audio can advance the muxer's clock before the video session opens.
+            echo "out_time_us=500000"
+            echo "progress=end"
+            echo "h264_videotoolbox: Cannot create compression session: -12908" >&2
+            exit 1 ;;
+        libx264) echo "$arg" >> "$0.attempts" ;;
+    esac
+done
+exec "$0.real" "$@"
+""", encoding="utf8")
+        encoder.chmod(0o755)
+        check(0, "h264", "mp4", "tracks", "auto")
+        verify(attempts.read_text().splitlines() == ["h264_videotoolbox", "libx264"],
+               "Auto mode did not retry with x264")
+        attempts.write_text("")
+        before = set(out.iterdir())
+        run(cli, source, out, "0", "videotoolbox", "tracks", expected=1)
+        verify(attempts.read_text().splitlines() == ["h264_videotoolbox"] and before == set(out.iterdir()),
+               "Manual hardware selection retried or left partial files")
+        print("Forced VideoToolbox failure: automatic fallback and manual failure verified", flush=True)
+    finally:
+        original.replace(encoder)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, default=ROOT / "build")
+    parser.add_argument("--qt-root", type=Path, default=Path("C:/msys64/ucrt64"))
+    package = parser.add_mutually_exclusive_group(required=True)
+    package.add_argument("--portable", type=Path, help="Unpacked Windows portable directory")
+    package.add_argument("--app", type=Path, help="Signed macOS .app with Qt and the engine bundled")
+    parser.add_argument("--cocoa", action="store_true", help="Exercise the native macOS GUI instead of offscreen")
+    parser.add_argument("--hardware", action="store_true", help="Require VideoToolbox (Mac) or NVENC and Quick Sync (Windows)")
+    parser.add_argument("--out", type=Path, help="New empty directory for samples and reports")
+    args = parser.parse_args()
+    if args.app and sys.platform != "darwin":
+        parser.error("--app requires macOS")
+    if args.cocoa and not args.app:
+        parser.error("--cocoa requires --app")
+    base = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="orange-smoke-"))
+    base.mkdir(parents=True, exist_ok=True)
+    verify(not any(base.iterdir()), "Use an empty output directory")
     print("Test data:", base, flush=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("QT_", "DYLD_"))}
+    env["QT_FORCE_STDERR_LOGGING"] = "1"
+    prepare = prepare_macos if args.app else prepare_windows
+    cli, gui, encoder, probe = prepare(args, base, env)
+    for tool in (encoder, probe):
+        verify(not shutil.which(tool.name, path=env["PATH"]), f"Unexpected system {tool.name}")
+        verify(tool.is_file() and os.access(tool, os.X_OK), f"Missing or non-executable tool: {tool}")
     gallery, queue, out = base / "样片 01", base / "队列", base / "输出"
     for folder in [gallery, queue, out]:
         folder.mkdir()
 
-    def run(*cmd):
+    def run(*cmd, expected=0):
         result = subprocess.run(cmd, cwd=base, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)
         with (base / "tests.log").open("ab") as f:
             f.write((" ".join(map(str, cmd)) + "\n").encode("utf8") + result.stderr)
-        if result.returncode:
+        if result.returncode != expected:
             print(result.stderr[-2400:].decode("utf8", errors="replace"))
             raise RuntimeError(f"{cmd[0]} returned {result.returncode}")
         return result.stdout
@@ -87,13 +158,17 @@ def main():
         video = tracks[0]
         verify(abs(duration-6) < .20, file)
         verify(file.suffix == "." + ext and video["codec_name"] == codec, file)
+        if codec == "hevc" and ext in ("mov", "mp4"):
+            verify(video.get("codec_tag_string") == "hvc1", file)
         if mode == "tracks":
             verify(len(tracks) == 4 and tracks[3]["codec_type"] == "subtitle", file)
             expected_audio = "opus" if ext == "webm" else "pcm_s24le" if codec == "prores" else "aac"
             verify(all(s["codec_name"] == expected_audio for s in tracks[1:3]), file)
-        if mode == "deep":
+        if mode in ("deep", "deep422"):
             verify(video["height"] == 240 and video["avg_frame_rate"] == "24/1", file)
             verify("10" in video["pix_fmt"] and video.get("color_space") == "bt709", file)
+            if mode == "deep422":
+                verify(video["pix_fmt"] == "yuv422p10le", file)
         if mode == "size":
             verify(.8e6 < file.stat().st_size < 1.2e6, "Unexpected size for fixture")
         if mode == "bitrate":
@@ -125,7 +200,13 @@ def main():
     sizes = [check(0, "h264", "mp4", f"quality={q}") for q in [34, 28, 22, 18, 14]]
     for lower, higher in zip(sizes, sizes[1:]):
         verify(lower[0] < higher[0] and lower[1] < higher[1], "Unexpected quality step order")
-    if args.hardware:
+    if args.app:
+        check_fallback(encoder, cli, source, out, run, check)
+        if args.hardware:
+            for index, mode in [(0, "tracks"), (1, "tracks"), (0, "size"), (0, "bitrate"),
+                                (1, "deep"), (1, "deep422")]:
+                check(index, *presets[index], mode, "videotoolbox")
+    elif args.hardware:
         for device in ("nvenc", "qsv"):
             check(0, *presets[0], "size", device)
             check(1, *presets[1], "deep", device)

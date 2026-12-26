@@ -1,19 +1,24 @@
 # Orange Encoder
 
-轻量的本地视频转码与压缩工具。Windows x64 安装版和便携版都内置精简的 FFmpeg 和 ffprobe，支持离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
+轻量的本地视频转码与压缩工具。macOS 和 Windows 版均内置 FFmpeg 和 ffprobe，无需另装编解码器，可离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
 
-**[下载 Windows 安装包或便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/latest)**　选择以 `windows-x64-setup.exe` 结尾的安装程序，或以 `windows-x64.zip` 结尾的免安装包。当前安装包未做代码签名，可使用同一版本的 `SHA256SUMS.txt` 核对文件。
+| 系统 | 下载 | 安装 |
+| --- | --- | --- |
+| macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.5.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.5.0/Orange-Encoder-0.5.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」 |
+| Windows x64 | [v0.4.1 安装版及便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.4.1) | 选择 `setup.exe` 安装，或完整解压 ZIP 运行 |
+
+Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。Windows 版未签名。建议从对应发布页下载并核对 `SHA256SUMS.txt`。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
 ![拖动画质滑杆时实时预估各段视频的输出大小和节省比例](docs/preview.png)
 
 首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。玻璃面板的背景由程序在本地绘制，不会读取桌面画面。
 
-[查看启动界面](docs/welcome.png) · [查看浅色模式](docs/light.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
+[Mac 版队列](docs/macos.png) · [查看启动界面](docs/welcome.png) · [查看浅色模式](docs/light.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
 
 ## 快速上手
 
-1. 安装版默认装到当前用户的 `%LOCALAPPDATA%\Programs\Orange Encoder`，可以从开始菜单启动，在 Windows 的「已安装的应用」中卸载。便携版请完整解压后运行 `OrangeEncoder.exe`，保留 `engine`、`plugins` 和 DLL 的相对位置。GitHub 的源码压缩包需要先[构建](docs/BUILD.md)。
-2. 拖入视频、文件夹，或按 `Ctrl+O` 添加视频。文件夹只扫描当前层。选择默认的「通用分享」即可导出 MP4。
+1. **Mac** 从「应用程序」启动。**Windows** 安装版默认装到当前用户的 `%LOCALAPPDATA%\Programs\Orange Encoder`，可以从开始菜单启动，在 Windows 的「已安装的应用」中卸载。便携版请完整解压后运行 `OrangeEncoder.exe`，保留 `engine`、`plugins` 和 DLL 的相对位置。GitHub 的源码压缩包需要先构建，见 [Mac](docs/BUILD-MACOS.md) 或 [Windows](docs/BUILD.md) 说明。
+2. 拖入视频或文件夹，也可以按 `⌘O`（Mac）或 `Ctrl+O`（Windows）添加视频。在 Mac 上还可用 `⇧⌘O` 添加文件夹，或从访达的「打开方式」菜单导入视频。文件夹只扫描当前层。选择默认的「通用分享」即可导出 MP4。
 3. 在右侧拖动画质滑杆，向左缩小文件，向右保留更多细节。要限制体积时，点「目标大小」并填入**每个文件**的目标 MB 数，再点「开始转码」。
 4. 默认保存到原文件夹，可在底部统一更改输出位置。导出先写入临时目录，检查编码、轨道数、位深和时长后再保存。同名输出会自动编号。
 
@@ -53,13 +58,13 @@
 - **目标大小**　按体积使用十进制 MB，扣除音频和封装的预计占用后单次编码。短片、很低的码率、内容复杂度和编码器都会影响实际大小。遇到上传硬限制，请预留余量。也可直接指定视频码率。
 - **音轨与字幕**　默认保留一条首选音轨，字幕需要勾选。支持整批静音及逐条选择音轨、内封字幕。图片字幕建议使用 MKV，转为文本字幕时可能丢失样式。选「直接复制」可保留兼容的原始流。
 - **视频设置与音频设置**　可以限制最大高度、改变帧率、声道、采样率和音频码率。展开「专业参数」可调整位深、YUV 像素格式、色彩矩阵、关键帧间隔和编码速度。最大高度不会放大原片。
-- **编码设备**　自动模式按可用性尝试 NVIDIA NVENC、Intel Quick Sync、AMD AMF 和 CPU。极低目标码率、特定位深或像素格式会优先采用软件编码。手动指定的设备不自动替换。硬件初始化失败时可从结果提示查看切换情况。
+- **编码设备**　Mac 自动模式优先用 Apple VideoToolbox 编码 H.264 和 H.265。H.265 支持 10 位 4:2:0，也可明确选择 10 位和 4:2:2。Windows 自动模式按可用性尝试 NVIDIA NVENC、Intel Quick Sync 和 AMD AMF。自动模式遇到硬件不可用时会尝试 CPU。极低目标码率、特定位深或像素格式会优先采用软件编码。手动指定的设备不自动替换。硬件初始化失败时可从结果提示查看切换情况。
 - **取消与重试**　可以取消单个输出或停止整批。发生错误后，其他输出继续处理。点击「详情」查看原因并重试，已完成的文件保留。
 
 ## 已知边界
 
-当前面向 Windows x64。macOS 保留构建入口、引擎路径和 VideoToolbox 适配点，尚未发布或实机验证。ProRes 使用 FFmpeg 的 `prores_ks`，请先用目标剪辑软件试导一段。4444 输出使用 YUV 4:4:4，当前不保留透明通道。色彩矩阵设置不执行 HDR 色调映射。
+Mac 安装包仅适用于 Apple 芯片，不支持 Intel Mac。具体硬件能力取决于芯片、系统和编码参数。ProRes 使用 FFmpeg 的 `prores_ks`，请先用目标剪辑软件试导一段。4444 输出使用 YUV 4:4:4，当前不保留透明通道。色彩矩阵设置不执行 HDR 色调映射。
 
-[构建、打包与测试](docs/BUILD.md) · [验证记录](docs/TESTING.md) · [第三方组件](docs/THIRD_PARTY.md) · [公开仓库](https://github.com/ChocoOrange27/Orange-Encoder)
+[Mac 构建与打包](docs/BUILD-MACOS.md) · [Windows 构建与打包](docs/BUILD.md) · [验证记录](docs/TESTING.md) · [第三方组件](docs/THIRD_PARTY.md) · [公开仓库](https://github.com/ChocoOrange27/Orange-Encoder)
 
 Orange Encoder 自有代码采用 [GPL-3.0-only](LICENSE)。第三方组件按各自许可提供。

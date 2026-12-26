@@ -4,7 +4,11 @@
 
 #define REQUIRE(expr) do {if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr; cap("failure");return 1;}}while(false)
 int main(int argc,char **argv) {
-    QApplication app(argc,argv);
+#ifdef Q_OS_MACOS
+    // Exercise the quit confirmation without leaving a native alert on screen.
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+#endif
+    oe::EncoderApplication app(argc,argv);
     if(argc!=5){qCritical()<<"usage: orange_ui_tests scratch_dir clip1 clip2 clip3";return 2;}
     const auto args=app.arguments();
     QDir scratch(args.at(1));
@@ -82,6 +86,24 @@ int main(int argc,char **argv) {
     auto *scope=runner->findChild<QLabel*>("estimateTitle");
     REQUIRE(estimate&&sizeBar&&amount&&change&&share&&scope);
     REQUIRE(wait([&]{return window.isVisible();}));
+#ifdef Q_OS_MACOS
+    auto menuAction=[&](const QString &label)->QAction*{
+        for(auto *a:window.menuBar()->findChildren<QAction*>())
+            if(a->text()==label)return a;
+        return nullptr;
+    };
+    auto *openFiles=menuAction("添加视频…");
+    auto *openFolder=menuAction("添加文件夹…");
+    auto *closeWindow=menuAction("关闭窗口");
+    auto *quit=menuAction("退出 Orange Encoder");
+    REQUIRE(openFiles&&openFiles->isEnabled()&&closeWindow&&quit&&quit->menuRole()==QAction::QuitRole);
+    REQUIRE(openFolder&&openFolder->shortcut()==QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O));
+    if(app.platformName()=="cocoa"){
+        REQUIRE(openFiles->shortcut()==QKeySequence::Open);
+        REQUIRE(closeWindow->shortcut()==QKeySequence::Close);
+        REQUIRE(quit->shortcut()==QKeySequence::Quit);
+    }
+#endif
     qInfo()<<"window ready in ms"<<timer.elapsed();
     cap("empty");
     REQUIRE(oe::darkMode()&&button("深色模式")&&button("浅色模式"));
@@ -123,7 +145,39 @@ int main(int argc,char **argv) {
     REQUIRE(window.size()==QSize(910,570));
     window.resize(1120,738);
     REQUIRE(!estimate->isVisible());
-    REQUIRE(!app.windowIcon().isNull());
+    REQUIRE(!oe::brandIcon().pixmap(30).isNull());
+#ifdef Q_OS_MACOS
+    // Cover launch from Finder and opening additional files while running.
+    QFileOpenEvent initial(QUrl::fromLocalFile(samples[0]));
+    REQUIRE(QApplication::sendEvent(&app,&initial));
+    app.attach(window);
+    QFileOpenEvent another(samples[1]);
+    REQUIRE(QApplication::sendEvent(&app,&another));
+    REQUIRE(QApplication::sendEvent(&app,&initial)); // repeated event is not a new clip
+    REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
+    REQUIRE(window.findChildren<QWidget*>("version").size()==2);
+    button("开始转码")->click();
+    REQUIRE(!openFiles->isEnabled());
+    QFileOpenEvent duringRun(samples[2]);
+    REQUIRE(QApplication::sendEvent(&app,&duringRun));
+    bool confirmed=false;
+    QTimer::singleShot(0,&window,[&]{
+        if(auto *box=window.findChild<QMessageBox*>()){
+            confirmed=box->defaultButton()&&box->buttonRole(box->defaultButton())==QMessageBox::RejectRole;
+            box->reject();
+        }
+    });
+    quit->trigger();
+    REQUIRE(confirmed&&window.isVisible());
+    REQUIRE(button("停止全部"));button("停止全部")->click();
+    REQUIRE(wait([&]{
+        return button("开始转码")&&button("开始转码")->isEnabled()
+            &&window.findChildren<QWidget*>("version").size()==3;
+    }));
+    REQUIRE(openFiles->isEnabled());
+    button("清空")->click();idle();
+    REQUIRE(button("选择视频"));
+#endif
     QMimeData mime;
     QList<QUrl> urls;
     for(auto &s:samples)urls<<QUrl::fromLocalFile(s);
@@ -251,6 +305,15 @@ int main(int argc,char **argv) {
     REQUIRE(combo("视频编码")&&combo("视频编码")->currentData()=="prores");
     REQUIRE(click("版本 1 高级设置"));
     REQUIRE(slider->isVisible());
+#ifdef Q_OS_MACOS
+    const auto *device=combo("编码设备");
+#ifdef Q_PROCESSOR_ARM_64
+    REQUIRE(device&&device->count()==3&&device->findData("videotoolbox")>=0);
+#else
+    REQUIRE(device&&device->count()==1&&device->currentData()=="cpu");
+#endif
+    REQUIRE(device->findData("nvenc")==-1);
+#endif
     REQUIRE(scope->text().startsWith("预计大小")&&scope->text().contains("已试算"));
     slider->setValue(3);idle();REQUIRE(factor->value()==18);
     REQUIRE(combo("最大高度"));
@@ -314,6 +377,11 @@ int main(int argc,char **argv) {
     REQUIRE(scratch.entryList({".orange-*"},QDir::Dirs|QDir::Hidden).isEmpty());
     REQUIRE(button("清空"));button("清空")->click();idle();
     REQUIRE(!estimate->isVisible());
-    REQUIRE(button("选择视频"));qInfo()<<"UI PASS";
+    REQUIRE(button("选择视频"));
+#ifdef Q_OS_MACOS
+    closeWindow->trigger();
+    REQUIRE(!window.isVisible());
+#endif
+    qInfo()<<"UI PASS";
     return 0;
 }

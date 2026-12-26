@@ -74,8 +74,8 @@ double videoRate(const Media &m,const Options &o,double sourceRate) {
     const double base=qMin(normalized*1.20,ref*std::pow(qMin(4.,normalized/ref),.55));
     const double scale=o.height>0?qMin(1.,double(o.height)/m.height):1.;
     const double speed=o.fps>0?o.fps/fps:1.;
-    const bool cpu=o.device=="cpu"||o.codec=="vp9"||o.chroma!="420"||
-        (o.codec=="h264"&&depthFor(m,o)>8);
+    // Auto can be software-only, e.g. AV1 on macOS.
+    const bool cpu=o.device=="cpu"||(o.device=="auto"&&candidates(m,o).size()==1);
     const double hardware=cpu?.84:o.device=="qsv"?.96:o.device=="nvenc"?1.24:1.10;
     const double chroma=o.chroma=="444"?1.45:o.chroma=="422"?1.22:1.;
     const double precision=depthFor(m,o)>8?1.09:1.;

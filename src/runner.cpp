@@ -13,7 +13,7 @@ Runner::Runner(QObject *parent) : QObject(parent) {
     connect(&process,&QProcess::finished,this,&Runner::finished);
     connect(&process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
         if (active && e == QProcess::FailedToStart)
-            finish(false,"转码组件启动失败，请检查便携包是否完整 · " + process.errorString());
+            finish(false,"转码组件启动失败，请检查应用文件是否完整 · " + process.errorString());
     });
 }
 Runner::~Runner() {
@@ -40,7 +40,7 @@ void Runner::nextEncoder() {
     if (!active) return;
     if (stopped) return finish(false,"已取消");
     if (tool("ffmpeg").isEmpty() || tool("ffprobe").isEmpty())
-        return finish(false,"未找到 FFmpeg 或 ffprobe，请重新解压完整的便携包");
+        return finish(false,"未找到 FFmpeg 或 ffprobe，请重新安装应用或完整解压便携包");
     if (!QFileInfo(source.path).isFile()) return finish(false,"原视频已移动或不存在");
     if (!QDir(directory).exists()) return finish(false,"输出目录不存在，请重新选择");
     scratch = std::make_unique<QTemporaryDir>(QDir(directory).filePath(".orange-XXXXXX"));
@@ -86,11 +86,17 @@ void Runner::finished(int code, QProcess::ExitStatus status) {
             || lower.contains("videotoolbox") || lower.contains("device failed") || lower.contains("mfx");
         // QSV can report "Invalid data found when processing input" for unsupported
         // dimensions. Distinguish the failing stage from the generic error string.
+        // FFmpeg also prints "Error opening output file" for a missing encoder.
+        const bool missing = lower.contains("unknown encoder '" + current + "'");
         const bool io = lower.contains("no space") || lower.contains("permission denied")
-            || lower.contains("error opening input") || lower.contains("error opening output")
+            || lower.contains("error opening input") || (lower.contains("error opening output") && !missing)
             || lower.contains("error while decoding") || lower.contains("error submitting a packet to the decoder");
+        // Audio/subtitles may have advanced out_time_us even though the first
+        // video frame failed to open a VideoToolbox session.
+        const bool vtInit = current.endsWith("_videotoolbox") &&
+            (lower.contains("cannot create compression session") || lower.contains("error while opening encoder"));
         if (!checking && !remaining.isEmpty() && hw && !io
-                && (percent == 0 || lower.contains("error encoding a frame") || lower.contains("device failed"))) {
+                && (percent == 0 || vtInit || lower.contains("error encoding a frame") || lower.contains("device failed"))) {
             retried = true;
             QTimer::singleShot(0,this,&Runner::nextEncoder);
             return;
@@ -121,6 +127,14 @@ void Runner::finished(int code, QProcess::ExitStatus status) {
     if (opts.codec != "copy" && output->depth != depthFor(source,opts)
             && !(opts.codec == "prores" && opts.prores.toInt() >= 4 && output->depth == 12))
         return finish(false,"实际输出位深不匹配，请检查编码参数");
+    if (current == "hevc_videotoolbox" && opts.chroma == "422" && output->pixelFormat != "yuv422p10le") {
+        if (remaining.isEmpty()) return finish(false,"硬件未能输出 10 位 4:2:2，请改用软件编码");
+        log += "硬件输出的像素格式不符，改用软件编码。\n";
+        checking = false;
+        retried = true;
+        QTimer::singleShot(0,this,&Runner::nextEncoder);
+        return;
+    }
     const auto target = outputPath(directory,defaultStem(source,opts),opts.format);
     if (target.isEmpty() || !QFile::rename(temporary,target))
         return finish(false,"无法保存文件，目标可能被占用或路径过长");

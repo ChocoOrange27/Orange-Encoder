@@ -44,12 +44,21 @@ QStringList codecsFor(const QString &fmt) {
     return {"h264","hevc","av1","copy"};
 }
 QStringList devicesFor(const Options &o) {
-    if (o.codec == "prores" || o.codec == "copy" || o.codec == "vp9" || o.chroma != "420")
-        return {"cpu"};
 #ifdef Q_OS_MACOS
-    if (o.codec == "av1") return {"cpu"};
+#ifndef Q_PROCESSOR_ARM_64
+    // FFmpeg only implements VideoToolbox -q:v on Apple Silicon.
+    if (o.mode == Mode::Quality) return {"cpu"};
+#endif
+    if (o.codec != "h264" && o.codec != "hevc") return {"cpu"};
+    if (o.codec == "h264" && o.depth == 10) return {"cpu"};
+    // With auto depth a batch can include 8-bit sources. Main 4:2:2 10
+    // requires an explicit 10-bit output for every item.
+    if (o.chroma != "420" && !(o.codec == "hevc" && o.chroma == "422" && o.depth == 10))
+        return {"cpu"};
     return {"auto","cpu","videotoolbox"};
 #else
+    if (o.codec == "prores" || o.codec == "copy" || o.codec == "vp9" || o.chroma != "420")
+        return {"cpu"};
     return {"auto","cpu","nvenc","qsv","amf"};
 #endif
 }
@@ -147,6 +156,10 @@ static void rateControl(QStringList &args, const Options &o, const QString &enco
         args << "-preset" << preset({"veryfast","medium","slow"});
     } else if (encoder.endsWith("_amf")) {
         args << "-quality" << preset({"speed","balanced","quality"});
+    } else if (encoder.endsWith("_videotoolbox")) {
+        // Let Runner handle fallback so manual selection stays hardware-only.
+        args << "-allow_sw" << "0";
+        if (speed != 1) args << "-prio_speed" << (speed == 0 ? "1" : "0");
     }
     if (kbps) {
         args << "-b:v" << QString::number(kbps) + "k";
@@ -175,15 +188,18 @@ Command commandFor(const Media &m, const Options &o, const QString &encoder, con
     if (!QStringList{"mp4","mkv","mov","webm"}.contains(o.format) || !codecsFor(o.format).contains(o.codec))
         return fail("所选格式不支持这个编码器");
     const bool copy = o.codec == "copy", pro = o.codec == "prores";
+    const bool vt = encoder.endsWith("_videotoolbox");
     const bool hardware = encoder.endsWith("_nvenc") || encoder.endsWith("_qsv")
-        || encoder.endsWith("_amf") || encoder.endsWith("_videotoolbox");
+        || encoder.endsWith("_amf") || vt;
     if (copy && !codecsFor(o.format).contains(m.codec) && o.format != "mkv"
             && !(o.format == "webm" && m.codec == "vp8"))
         return fail("当前画面无法直接复制到该格式，请更换编码器或使用 MKV");
     if (!copy && !chromasFor(o).contains(o.chroma)) return fail("像素格式与视频编码器不兼容");
     const int bits = depthFor(m,o);
     if (!copy && (bits != 8 && bits != 10)) return fail("请选择 8 位或 10 位");
-    if (hardware && (o.chroma != "420" || (o.codec == "h264" && bits > 8)))
+    if (vt && !devicesFor(o).contains("videotoolbox"))
+        return fail("当前设置不支持 VideoToolbox，请选择软件编码");
+    if (hardware && !vt && (o.chroma != "420" || (o.codec == "h264" && bits > 8)))
         return fail("该组合请使用软件编码，或选择 8 位 YUV 4:2:0");
     if (pro && ((o.prores.toInt() >= 4) != (o.chroma == "444")))
         return fail("ProRes 4444 需要 4:4:4，其余规格使用 4:2:2");
@@ -241,7 +257,12 @@ Command commandFor(const Media &m, const Options &o, const QString &encoder, con
         if (o.fps > 0) filters << "fps=" + QString::number(o.fps,'f',3);
         if (!filters.isEmpty()) a << "-vf" << filters.join(',');
         QString pix = pixelFormat(m,o);
-        if (hardware && bits == 10) pix = "p010le";
+        if (hardware && bits == 10) {
+            pix = o.chroma == "422" ? "p210le" : "p010le";
+            // Without the explicit 4:2:2 profile VideoToolbox can silently
+            // encode a P210 input as 4:2:0 Main 10.
+            if (vt) a << "-profile:v" << (o.chroma == "422" ? "main42210" : "main10");
+        }
         if ((encoder.endsWith("_qsv") || encoder.endsWith("_amf")) && bits == 8) pix = "nv12";
         a << "-pix_fmt" << pix;
         if (pro) a << "-profile:v" << o.prores;

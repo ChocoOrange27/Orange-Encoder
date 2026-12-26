@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
-project(OrangeEncoder VERSION 0.4.1 LANGUAGES CXX)
+if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "14.4" CACHE STRING "Minimum supported macOS version")
+endif()
+project(OrangeEncoder VERSION 0.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -29,8 +32,24 @@ if(WIN32)
   endif()
 endif()
 if(APPLE)
-  set_target_properties(OrangeEncoder PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME "Orange Encoder"
-                         MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.chocoorange27.orange-encoder")
+  set(artwork "${CMAKE_CURRENT_BINARY_DIR}/artwork")
+  set(icon "${artwork}/Orange.icns")
+  add_custom_command(OUTPUT "${icon}" "${artwork}/install.png" "${artwork}/install@2x.png"
+    COMMAND /usr/bin/swift -module-cache-path "${CMAKE_CURRENT_BINARY_DIR}/swift-cache"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/macos/artwork.swift" "${artwork}"
+    COMMAND /usr/bin/iconutil -c icns "${artwork}/Orange.iconset" -o "${icon}"
+    DEPENDS scripts/macos/artwork.swift VERBATIM)
+  set_source_files_properties("${icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  target_sources(OrangeEncoder PRIVATE "${icon}")
+  set_target_properties(OrangeEncoder PROPERTIES
+    OUTPUT_NAME "Orange Encoder"
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/assets/Info.plist.in"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.chocoorange27.orange-encoder"
+    MACOSX_BUNDLE_BUNDLE_NAME "Orange Encoder"
+    MACOSX_BUNDLE_ICON_FILE "Orange.icns"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    BUILD_RPATH "@executable_path/../Frameworks")
 endif()
 include(CTest)
 if(BUILD_TESTING)
@@ -40,4 +59,7 @@ if(BUILD_TESTING)
   add_executable(orange_ui_tests tests/gui.cpp)
   target_link_libraries(orange_ui_tests PRIVATE orange_widgets)
   qt_add_resources(orange_ui_tests test_branding PREFIX "/" FILES assets/orange.ico)
+  if(APPLE)
+    set_target_properties(orange_tests orange_ui_tests PROPERTIES BUILD_RPATH "@executable_path/../Frameworks")
+  endif()
 endif()

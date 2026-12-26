@@ -59,6 +59,6 @@ python scripts/smoke.py --qt-root $prefix --portable dist/Orange-Encoder-0.4.1-w
 
 脚本把便携包复制到临时中文路径，限制子进程的 PATH，加入测试程序和 Qt 离屏插件，再生成测试视频。结果及日志保存在控制台显示的目录。使用 `--out` 指定新的空目录。在支持 NVIDIA 和 Intel 硬编的电脑上追加 `--hardware` 可检查 H.264、H.265 以及 NVENC AV1。普通测试无需专用 GPU。完整使用场景和手工验收见 [TESTING.md](TESTING.md)。
 
-## macOS 移植入口
+## macOS
 
-`orange_core` 封装探测、转码命令和异步执行，`orange_widgets` 负责界面与串行队列。核心使用参数列表启动进程，避免 shell 路径转义。macOS 下 CMake 创建应用包，`src/media.cpp` 查找 `Contents/Resources/engine`，`src/encode.cpp` 提供 VideoToolbox 候选项。移植时还需准备对应架构的 FFmpeg 构建，验证编码选项，使用 Qt 的 macOS 部署工具处理依赖，完成应用签名、公证与实机测试。Windows 打包脚本仅用于 UCRT64。
+Apple 芯片版的依赖、构建、签名、DMG 打包和实机测试见 [macOS 构建说明](BUILD-MACOS.md)。Windows 发布包仍可在 [v0.4.1](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.4.1) 下载。上面的文件名使用该标签的版本号，构建其他版本时请按 CMake 中的版本号替换。

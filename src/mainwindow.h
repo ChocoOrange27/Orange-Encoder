@@ -67,7 +67,7 @@ private:
     QQueue<QString> inputs;
     QString probing, lastFolder;
     std::optional<Media> importing;
-    QStringList badFiles;
+    QStringList badFiles, deferredImports;
     int serial=0, selected=0, runningId=0, total=0, finished=0, failed=0;
     bool encoding=false, stopping=false, closing=false;
     QQueue<int> queue;
@@ -83,5 +83,20 @@ private:
     QHash<int,QLabel*> messages;
     QHash<int,QPushButton*> actions;
     QHash<int,QComboBox*> formats;
+#ifdef Q_OS_MACOS
+    QAction *openFilesAction,*openFolderAction;
+#endif
+};
+
+// macOS can deliver a group of Finder open events before the window is ready.
+class EncoderApplication final : public QApplication {
+public:
+    using QApplication::QApplication;
+    void attach(MainWindow &window);
+protected:
+    bool event(QEvent *event) override;
+private:
+    QPointer<MainWindow> mainWindow;
+    QStringList pending;
 };
 } // namespace oe

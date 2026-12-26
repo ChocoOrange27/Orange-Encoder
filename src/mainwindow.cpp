@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 #include "preview.h"
 #include "glass.h"
+#include <utility>
 
 namespace oe {
 namespace {
@@ -106,6 +107,22 @@ QPixmap posterImage(const QByteArray &data,Media &media){
     painter.end();result.setDevicePixelRatio(2);return result;
 }
 }
+void EncoderApplication::attach(MainWindow &window){
+    mainWindow=&window;
+    window.addPaths(std::exchange(pending,{}));
+}
+bool EncoderApplication::event(QEvent *e){
+    if(e->type()!=QEvent::FileOpen)return QApplication::event(e);
+    const auto path=static_cast<QFileOpenEvent*>(e)->url().toLocalFile();
+    if(path.isEmpty())return false;
+    if(!mainWindow){
+        pending<<path;
+    }else{
+        if(mainWindow->isMinimized())mainWindow->showNormal();
+        mainWindow->addPaths({path});
+    }
+    return true;
+}
 MainWindow::MainWindow(){
     setWindowTitle("Orange Encoder");
     setMinimumSize(910,570);
@@ -142,15 +159,21 @@ MainWindow::MainWindow(){
     });
     rebuild();
     if(tool("ffmpeg").isEmpty()||tool("ffprobe").isEmpty())
-        notify("缺少转码组件，请将便携包完整解压后运行。",true);
+        notify("缺少转码组件，请重新安装或完整解压应用。",true);
 }
 MainWindow::~MainWindow(){
     closing=true;probe.disconnect(this);
     if(probe.state()!=QProcess::NotRunning){probe.kill();probe.waitForFinished(2000);}
 }
 void MainWindow::closeEvent(QCloseEvent *e){
-    if(encoding&&QMessageBox::question(this,"退出 Orange Encoder","停止当前任务并退出？已完成的文件将保留。",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes){
-        e->ignore();return;
+    if(encoding){
+        QMessageBox box(QMessageBox::Question,"退出 Orange Encoder",
+            "停止当前任务并退出？已完成的文件将保留。",QMessageBox::NoButton,this);
+        auto *stop=box.addButton("停止并退出",QMessageBox::DestructiveRole);
+        auto *resume=box.addButton("继续转码",QMessageBox::RejectRole);
+        box.setDefaultButton(resume);box.setEscapeButton(resume);
+        box.exec();
+        if(box.clickedButton()!=stop){e->ignore();return;}
     }
     closing=true;worker.cancel();probe.kill();e->accept();
 }
@@ -162,7 +185,7 @@ void MainWindow::setup(){
     auto *header=widget("header");
     auto *bar=new QHBoxLayout(header);
     bar->setContentsMargins(7,13,1,13);bar->setSpacing(10);
-    auto *logo=text("");logo->setPixmap(qApp->windowIcon().pixmap(30));
+    auto *logo=text("");logo->setPixmap(brandIcon().pixmap(30));
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
     bar->addStretch();
     bar->addWidget(themeControl(),0,Qt::AlignVCenter);
@@ -259,7 +282,19 @@ void MainWindow::setup(){
     connect(go,&QPushButton::clicked,this,[this]{if(encoding)cancelQueue();else enqueue();});
     root->addWidget(footer);
     open->setFocus(Qt::OtherFocusReason);
+#ifdef Q_OS_MACOS
+    auto *files=menuBar()->addMenu("文件");
+    openFilesAction=files->addAction("添加视频…",QKeySequence::Open,this,&MainWindow::chooseFiles);
+    openFolderAction=files->addAction("添加文件夹…",QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O),dir,&QPushButton::click);
+    files->addSeparator();
+    files->addAction("关闭窗口",QKeySequence::Close,this,&QWidget::close);
+    files->addAction("关于 Orange Encoder",about,&QPushButton::click)->setMenuRole(QAction::AboutRole);
+    files->addAction("退出 Orange Encoder",QKeySequence::Quit,this,&QWidget::close)->setMenuRole(QAction::QuitRole);
+    auto *windows=menuBar()->addMenu("窗口");
+    windows->addAction("最小化",QKeySequence(Qt::CTRL|Qt::Key_M),this,&QWidget::showMinimized);
+#else
     auto *shortcut=new QShortcut(QKeySequence::Open,this);connect(shortcut,&QShortcut::activated,this,&MainWindow::chooseFiles);
+#endif
     auto *esc=new QShortcut(QKeySequence(Qt::Key_Escape),this);connect(esc,&QShortcut::activated,this,[this]{if(!encoding)selectPanel(0);});
 }
 
@@ -291,9 +326,14 @@ void MainWindow::dropEvent(QDropEvent *e){
     addPaths(files);e->acceptProposedAction();
 }
 void MainWindow::addPaths(const QStringList &paths){
-    if(encoding||paths.isEmpty())return;
+    if(closing||paths.isEmpty())return;
+    if(encoding){
+        deferredImports+=paths;
+        notify("新视频将在当前批次结束后添加。");
+        return;
+    }
     if(tool("ffprobe").isEmpty()||tool("ffmpeg").isEmpty()){
-        notify("未找到 FFmpeg 或 ffprobe，请完整解压软件包。",true);return;
+        notify("未找到 FFmpeg 或 ffprobe，请重新安装或完整解压应用。",true);return;
     }
     QSet<QString> known;
     for(const auto &c:clips)known.insert(c.media.path);
@@ -433,6 +473,9 @@ QString MainWindow::outputDir(const Clip &c) const{
     return lastFolder.isEmpty()?QFileInfo(c.media.path).absolutePath():lastFolder;
 }
 void MainWindow::reveal(const QString &path){
+#ifdef Q_OS_MACOS
+    if(QFileInfo::exists(path)&&QProcess::startDetached("/usr/bin/open",{"-R",path}))return;
+#endif
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 void MainWindow::updateEstimates(){
@@ -474,6 +517,10 @@ void MainWindow::updateSummary(){
     numFiles->setText(QString::number(clips.size()));
     const bool idle=!encoding&&probing.isEmpty();
     clear->setEnabled(idle);choose->setEnabled(!encoding);
+#ifdef Q_OS_MACOS
+    openFilesAction->setEnabled(!encoding);
+    openFolderAction->setEnabled(!encoding);
+#endif
     auto *source=previewClip();
     panel->setPreviewSource(source?fileLabel(source->media.path):QString());
     updateEstimates();
@@ -700,5 +747,6 @@ void MainWindow::finishRun(){
     else if(failed)notify(QString("%1 个输出已完成，%2 个失败或取消。可单独重试。").arg(total-failed).arg(failed),true);
     else notify(QString("转码完成，共导出 %1 个文件。").arg(total));
     stopping=false;rebuild();
+    addPaths(std::exchange(deferredImports,{}));
 }
 } // namespace oe

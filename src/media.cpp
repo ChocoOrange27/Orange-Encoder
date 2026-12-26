@@ -18,15 +18,20 @@ QString tool(const QString &name) {
     bin += ".exe";
 #endif
     // In a portable distribution never silently switch to a different engine.
-    QStringList folders{base + "/engine"};
 #ifdef Q_OS_MACOS
-    folders << base + "/../Resources/engine";
+    const QString contents = QDir::cleanPath(base + "/..");
+    const QStringList folders{contents + "/Helpers/engine", base + "/engine"};
+#else
+    const QStringList folders{base + "/engine"};
 #endif
     for (const auto &folder : folders) {
         if (!QDir(folder).exists()) continue;
         const QFileInfo candidate(QDir(folder).filePath(bin));
         return candidate.isFile() && candidate.isExecutable() ? candidate.absoluteFilePath() : QString();
     }
+#ifdef Q_OS_MACOS
+    if (QFileInfo::exists(contents + "/Resources/qt.conf")) return {};
+#endif
     if (QFileInfo::exists(base + "/qt.conf")) return {};
     return QStandardPaths::findExecutable(bin);
 }

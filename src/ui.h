@@ -3,6 +3,7 @@
 #include <QtWidgets>
 namespace oe {
 void installStyle(QApplication &app);
+QIcon brandIcon();
 bool darkMode();
 void setDarkMode(bool dark);
 QIcon symbol(const QString &name, const QColor &color = {});

@@ -149,17 +149,28 @@ void clearLayout(QLayout *layout){
         delete child;
     }
 }
+QIcon brandIcon(){return QIcon(":/assets/orange.ico");}
 void showAbout(QWidget *parent){
     QMessageBox box(parent);
     box.setWindowTitle("关于 Orange Encoder");
-    box.setIconPixmap(qApp->windowIcon().pixmap(56));
+    box.setIconPixmap(brandIcon().pixmap(56));
     box.setText("Orange Encoder  " OE_VERSION);
+#ifdef Q_OS_MACOS
+    const QString licenses="Contents/Resources/licenses";
+    const QDir package(QCoreApplication::applicationDirPath()+"/../..");
+#else
+    const QString licenses="licenses";
+    const QDir package(QCoreApplication::applicationDirPath());
+#endif
+    const QString folder=QDir::cleanPath(package.filePath(licenses));
     box.setInformativeText("本地视频转码与压缩  ·  GPL-3.0-only\n\n使用 Qt " + QString(qVersion())
-        + " 和 FFmpeg。视频仅在本机处理。\n\n第三方许可及对应源码信息见随附的 licenses 目录。");
+        + " 和 FFmpeg。视频仅在本机处理。\n\n第三方许可及对应源码信息见 "+licenses+" 目录。");
     box.setDetailedText("FFmpeg    "+QDir::toNativeSeparators(tool("ffmpeg"))+"\nffprobe    "
         +QDir::toNativeSeparators(tool("ffprobe"))+"\nhttps://github.com/ChocoOrange27/Orange-Encoder");
+    auto *showLicenses=QDir(folder).exists()?box.addButton("查看许可",QMessageBox::ActionRole):nullptr;
     box.addButton("关闭",QMessageBox::AcceptRole);
     box.exec();
+    if(showLicenses&&box.clickedButton()==showLicenses)QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 }
 
 void installStyle(QApplication &app){
@@ -171,7 +182,10 @@ void installStyle(QApplication &app){
 #endif
     font.setPixelSize(13);
     app.setFont(font);
-    app.setWindowIcon(QIcon(":/assets/orange.ico"));
+#ifndef Q_OS_MACOS
+    // Finder and the Dock use the app bundle's high-resolution ICNS.
+    app.setWindowIcon(brandIcon());
+#endif
     setDarkMode(QSettings(QSettings::IniFormat,QSettings::UserScope,
         "Orange Encoder","Appearance").value("dark",true).toBool());
 }
@@ -233,7 +247,7 @@ QFrame#drop[dragging="true"] {background:@tint;border:2px dashed @accent;}
 QFrame#estimate {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @row,stop:1 @field);
     border:1px solid @edge;border-radius:13px;}
 QLabel {background:transparent;border:none;color:@ink;}
-QLabel#brand {font:700 19px 'Segoe UI';letter-spacing:-0.6px;}
+QLabel#brand {font-weight:700;font-size:19px;letter-spacing:-0.6px;}
 QLabel#hero {font-size:23px;font-weight:650;}
 QLabel#heading {font-size:17px;font-weight:650;}
 QLabel#name {font-weight:600;font-size:14px;}
@@ -282,7 +296,7 @@ QPushButton#segment:focus,QPushButton#theme:focus,QPushButton#section:focus {bor
 QPushButton#section {border:1px solid transparent;background:transparent;border-radius:9px;
     padding:3px 3px;min-height:23px;text-align:left;font-weight:600;color:@ink;}
 QPushButton#section:hover {color:@accent;background:@field;}
-QPushButton#step {padding:0;min-height:0;min-width:0;font:600 15px 'Segoe UI';color:@ink;background:@hover;border:0;border-radius:8px;}
+QPushButton#step {padding:0;min-height:0;min-width:0;font-weight:600;font-size:15px;color:@ink;background:@hover;border:0;border-radius:8px;}
 QPushButton#step:hover,QPushButton#step:focus {background:@tint;color:@accent;}
 QPushButton#step:pressed {background:@edge;}
 QComboBox,QSpinBox,QDoubleSpinBox {border:1px solid @edge;background:@field;border-radius:10px;
