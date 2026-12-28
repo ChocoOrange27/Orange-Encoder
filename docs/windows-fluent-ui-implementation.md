@@ -2,7 +2,7 @@
 
 [交互样例](windows-fluent-ui.html) 把 CSS 色板、四种界面状态和实现说明放在同一个文件里。用浏览器打开后，顶部工具栏可切换整批、空态、单独设置、转码、主题和窗口宽度。「Codex 规范」打开右侧说明。该工具栏、拖入预览按钮和更新状态模拟按钮仅供设计对照。
 
-在 GitHub 上查看时，请下载 HTML 后用浏览器打开。样例中的 Qt 6.8 是演示文本，Windows 构建依赖见 [sources.tsv](sources.tsv)。[开发版实机截图](windows-fluent-preview.png) 包含系统绘制的标题栏按钮。
+在 GitHub 上查看时，请下载 HTML 后用浏览器打开。样例中的应用版本和 Qt 6.8 是演示文本，Windows 构建依赖见 [sources.tsv](sources.tsv)。[实机截图](windows-fluent-preview.png) 包含系统绘制的标题栏按钮。
 
 ## 从 HTML 到 Qt
 

@@ -2,22 +2,20 @@
 
 轻量的本地视频转码与压缩工具。macOS 和 Windows 版均内置 FFmpeg 和 ffprobe，无需另装编解码器，可离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
 
-**Windows v0.7.2** 修复 Windows 11 标题栏按钮的显示和点击问题，改进深浅色切换与 Fluent 面板外观。[查看更新说明](docs/releases/v0.7.2-windows.md)
+**Windows v0.8.0**　同一个视频的多个输出版本现在放在一张卡片里。折叠设置后仍能查看关键参数，转码时可同时跟踪当前版本和整批进度。[查看更新说明](docs/releases/v0.8.0-windows.md)
 
-**Windows 开发版预览**　每个视频独立成卡，同一视频的多个输出版本放在一起。折叠设置后仍能查看关键参数，转码时可在卡片上跟踪进度。下图展示 `main` 分支的界面，已发布的 v0.7.2 仍使用原布局。[查看设计与实现对照](docs/windows-fluent-ui-implementation.md)
-
-![Windows 开发版的 Fluent 2 队列与输出设置](docs/windows-fluent-preview.png)
+![Windows v0.8.0 的 Fluent 2 队列与输出设置](docs/windows-fluent-preview.png)
 
 ## 已发布的安装包
 
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.6.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」，已有旧版时选择「替换」 |
-| Windows x64 | [v0.7.2 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.2/Orange-Encoder-0.7.2-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.2/Orange-Encoder-0.7.2-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
+| Windows x64 | [v0.8.0 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-**Windows v0.6.1、v0.7.0 和 v0.7.1 均可直接升级到 v0.7.2。** 点击右上角「检查更新」→「下载更新」。v0.6.1 和 v0.7.0 使用单路下载，v0.7.1 可选最多 32 路并行下载。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.7.2 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.7.2)
+**Windows v0.6.1、v0.7.0、v0.7.1 和 v0.7.2 均可直接升级到 v0.8.0。** 点击右上角「检查更新」→「下载更新」。v0.6.1 和 v0.7.0 使用单路下载，从 v0.7.1 起可选最多 32 路并行下载。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.8.0 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.8.0)
 
-两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.2/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.2/Orange-Encoder-0.7.2-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.2/Orange-Encoder-0.7.2-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
+两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
 
 Windows 安装程序未使用 Authenticode 证书，系统可能提示发布者未知。Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
@@ -40,15 +38,15 @@ Windows v0.6.1 和 Mac v0.6.0 起提供软件内更新。两端独立发版，�
 
 ## 界面与外观
 
-### Windows 正式版
+### Windows
 
 ![Windows 版启动界面](docs/welcome.png)
 
-等待导入时显示完整的山水插画。开启透明效果后，队列、设置面板和底栏会透出柔化的山水背景。加入视频后，左栏列出文件、输出版本和进度，右栏显示当前设置。橙色竖线标记正在单独调整的版本。左右两栏可以分别滚动，输出位置和「开始转码」固定在窗口底部。
+等待导入时，左侧显示山水插画。加入视频后，每张卡片列出原片和对应的输出版本。右栏的折叠面板会实时显示视频、音轨和编码参数的摘要。橙色竖线标记正在单独调整的版本。左右两栏可以分别滚动，输出位置和「开始转码」固定在窗口底部。
 
-Windows 11 22H2 及以上启用桌面合成时，窗口顶部保留系统的最小化、最大化和关闭按钮，并在系统支持时使用 Mica 背景。其他环境保留标准标题栏。菜单由 Qt 在应用内绘制 Acrylic 效果。关闭 Windows 透明效果或启用高对比度时，面板使用实色。关闭系统动画可取消深浅色切换时的渐变。文档截图取自应用内部，未包含系统合成的 Mica 和窗口按钮。
+Windows 11 22H2 及以上启用桌面合成时，窗口顶部保留系统的最小化、最大化和关闭按钮，并在系统支持时使用 Mica 背景。其他环境保留标准标题栏。菜单由 Qt 在应用内绘制 Acrylic 效果。关闭 Windows 透明效果或启用高对比度时，面板使用实色。关闭系统动画可取消深浅色切换时的渐变。部分截图只包含应用控件，系统按钮和 Mica 效果可参看[主窗口实机截图](docs/windows-fluent-preview.png)。
 
-[深色队列](docs/windows-queue.png) · [浅色队列](docs/light.png) · [长队列滚动](docs/windows-scroll.png) · [紧凑窗口](docs/windows-compact.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
+[多版本编辑](docs/windows-queue.png) · [转码进度](docs/windows-encoding.png) · [浅色队列](docs/light.png) · [长队列滚动](docs/windows-scroll.png) · [紧凑窗口](docs/windows-compact.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png) · [设计与实现对照](docs/windows-fluent-ui-implementation.md)
 
 ### macOS
 
