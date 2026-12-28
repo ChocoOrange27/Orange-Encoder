@@ -256,10 +256,14 @@ Segments::Segments(bool icons):group(new QButtonGroup(this)),compact(icons) {
     setObjectName(icons?"appearance":"segments");
     auto *row=new QHBoxLayout(this);
 #ifdef Q_OS_WIN
-    row->setContentsMargins(icons?3:0,icons?3:0,icons?3:0,3);
-    row->setSpacing(0);
-    motion.setDuration(155);
-    motion.setEasingCurve(QEasingCurve::OutCubic);
+    const int pad=icons?3:4;
+    row->setContentsMargins(pad,pad,pad,pad);
+    row->setSpacing(icons?0:2);
+    if(!icons)setFixedHeight(38);
+    motion.setDuration(180);
+    QEasingCurve ease(QEasingCurve::BezierSpline);
+    ease.addCubicBezierSegment({.1,.9},{.2,1.},{1.,1.});
+    motion.setEasingCurve(ease);
 #else
     row->setContentsMargins(3,3,3,3);row->setSpacing(0);
     motion.setDuration(265);
@@ -301,15 +305,39 @@ void Segments::paintEvent(QPaintEvent *) {
     const bool moving=motion.state()==QAbstractAnimation::Running;
     if(!moving)current=checked->geometry();
 #ifdef Q_OS_WIN
+    const bool solid=reduceTransparency(),contrast=fluent::highContrast(),dark=darkMode();
     p.setPen(Qt::NoPen);
     if(compact){
-        p.setBrush(reduceTransparency()?fluent::control():
-                   darkMode()?QColor(242,247,255,31):QColor(255,255,255,172));
+        p.setBrush(solid?fluent::control():
+                   dark?QColor(255,255,255,24):QColor(Qt::white));
         p.drawRoundedRect(current,6,6);
+    }else{
+        const auto stroke=contrast?fluent::text():fluent::line();
+        p.setPen(QPen(stroke,1));
+        p.setBrush(solid?fluent::base():QColor(0,0,0,dark?61:12));
+        p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),6,6);
+        // The shallow shadow falls outside the translucent selection surface.
+        const QRectF pill=current.adjusted(.5,.5,-.5,-.5);
+        if(!solid&&!contrast){
+            p.save();
+            QPainterPath outside;
+            outside.addRect(rect());outside.addRoundedRect(pill,4,4);
+            p.setClipPath(outside,Qt::IntersectClip);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0,0,0,dark?23:8));
+            for(int i=0;i<3;++i)
+                p.drawRoundedRect(pill.adjusted(-i,1-i,i,1+i),4+i,4+i);
+            p.restore();
+        }
+        p.setPen(QPen(contrast?stroke:dark?QColor(255,255,255,28):QColor(0,0,0,22),1));
+        p.setBrush(solid?fluent::control():dark?QColor(255,255,255,24):QColor(Qt::white));
+        p.drawRoundedRect(pill,4,4);
     }
-    const qreal span=compact?14:24;
-    p.setBrush(fluent::highContrast()?fluent::text():fluent::accent());
-    p.drawRoundedRect(QRectF(current.center().x()-span/2,height()-3,span,3),1.5,1.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(contrast?fluent::text():fluent::accent());
+    const qreal span=compact?14:16;
+    p.drawRoundedRect(QRectF(current.center().x()-span/2,compact?height()-3:current.bottom()-4,
+                              span,compact?3:2),1,1);
 #else
     // Stretch along the direction of travel and recover as the lens settles.
     qreal stretch=moving?qSin(3.141592653589793*motion.currentTime()/motion.duration())*(compact?3.:7.):0.;
@@ -327,19 +355,42 @@ namespace {
 class FilmArt final : public QWidget {
 public:
 #ifdef Q_OS_WIN
-    FilmArt(){setFixedSize(160,104);}
+    FilmArt(){setFixedSize(82,76);}
 #else
     FilmArt(){setFixedSize(200,133);}
 #endif
     void paintEvent(QPaintEvent *) override {
+#ifdef Q_OS_WIN
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(width()/88.,height()/80.);
+        p.setPen(Qt::NoPen);
+        p.save();
+        p.translate(10,14);p.rotate(-7);
+        QLinearGradient back(0,-4,52,48);
+        back.setColorAt(0,QColor("#ffd59e"));back.setColorAt(1,QColor("#f28c38"));
+        p.setOpacity(.72);p.setBrush(back);
+        p.drawRoundedRect(QRectF(0,0,52,44),11,11);
+        p.restore();
+        QLinearGradient face(22,16,78,70);
+        face.setColorAt(0,QColor("#ffa94d"));face.setColorAt(1,QColor("#d94f04"));
+        p.setBrush(face);
+        p.setPen(QColor(255,255,255,87));
+        p.drawRoundedRect(QRectF(20.5,16.5,57,47),11.5,11.5);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255,255,255,92));
+        for(int x:{28,38,48,58})p.drawRoundedRect(QRectF(x,21,6,3),1.5,1.5);
+        QPainterPath play;
+        play.moveTo(43.5,31.8);play.quadTo(43.5,30.,45.4,30.7);
+        play.lineTo(58.2,38.7);play.quadTo(60,39.75,58.2,40.8);
+        play.lineTo(45.4,48.8);play.quadTo(43.5,49.5,43.5,47.7);
+        p.fillPath(play,Qt::white);
+#else
         const qreal dpr=devicePixelRatioF();
         QImage stack(size()*dpr,QImage::Format_ARGB32_Premultiplied);
         stack.setDevicePixelRatio(dpr);stack.fill(Qt::transparent);
         QPainter p(&stack);p.setRenderHint(QPainter::Antialiasing);
         p.translate(width()*.5,qCeil(height()*.5));
-#ifdef Q_OS_WIN
-        p.scale(.86,.86);
-#endif
         auto frame=[&](int x,int y,qreal angle,QColor start,QColor end){
             p.save();p.translate(x,y);p.rotate(angle);
             QLinearGradient film(-50,-38,29,44);
@@ -350,18 +401,6 @@ public:
             for(int j=-3;j<=3;++j)p.drawRoundedRect(QRectF(j*11-2.5,-30,5,3.5),1,1);
             p.restore();
         };
-#ifdef Q_OS_WIN
-        frame(-14,-2,-12,QColor("#ffe3a3"),QColor("#ffa751"));
-        frame(10,4,5,QColor("#ffab38"),QColor("#ef4f09"));
-        p.translate(10,4);
-        p.rotate(5);
-        QPainterPath play;
-        play.moveTo(-9,-14);play.quadTo(-9,-18,-5,-16);play.lineTo(17,-2);
-        play.quadTo(20,0,17,2);play.lineTo(-5,16);play.quadTo(-9,18,-9,14);
-        p.fillPath(play,Qt::white);
-        p.end();
-        QPainter(this).drawImage(QPointF(),stack);
-#else
         frame(-14,-5,-14,QColor("#ffde99"),QColor("#f08728"));
         frame(14,-3,12,QColor("#ffb556"),QColor("#e34711"));
         p.end();

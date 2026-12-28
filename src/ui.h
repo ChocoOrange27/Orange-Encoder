@@ -25,4 +25,9 @@ QComboBox *combo();
 void addPresetItem(QComboBox *box,const QString &title,const QString &format,const QString &codec);
 void clearLayout(QLayout *layout);
 void showAbout(QWidget *parent);
+#ifdef Q_OS_WIN
+enum class TaskAction { Close, Retry, Edit };
+TaskAction showTaskDetails(QWidget *parent,const QString &item,const QString &reason,
+                           const QString &details,bool canRetry,bool canEdit);
+#endif
 } // namespace oe

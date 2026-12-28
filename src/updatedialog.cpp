@@ -3,11 +3,11 @@
 #include "updateclient.h"
 #include "media.h"
 #include "ui.h"
+#include "contentdialog.h"
 #ifdef Q_OS_MACOS
 #include "macupdate.h"
 #elif defined(Q_OS_WIN)
 #include "winupdate.h"
-#include "fluent.h"
 #endif
 
 namespace oe {
@@ -29,60 +29,59 @@ void cleanInstaller(QSettings &settings){
 }
 #endif
 
-class UpdateDialog final : public QDialog {
+class UpdateDialog final : public ContentDialog {
 public:
     UpdateDialog(QWidget *parent,QPushButton *control,std::function<bool()> inUse,QNetworkAccessManager *manager)
-        :QDialog(parent),indicator(control),busy(std::move(inUse)),client(this,manager){
+        :ContentDialog(parent),indicator(control),busy(std::move(inUse)),client(this,manager){
         setWindowTitle("软件更新");
         setObjectName("updates");
         setAttribute(Qt::WA_QuitOnClose,false);
 #ifdef Q_OS_WIN
-        setFixedWidth(456);
-        fluent::styleWindow(this);
-        auto *outer=new QVBoxLayout(this);
-        outer->setContentsMargins(0,0,0,0);outer->setSpacing(0);
-        auto *body=new QVBoxLayout;
-        outer->addLayout(body);
+        auto *body=dialogBody;
+        cleanInstaller(settings);
+        package=isWindowsInstallation()?UpdatePackage::WindowsSetup:UpdatePackage::WindowsPortable;
+        const QString edition=package==UpdatePackage::WindowsSetup?"Windows 安装版":"Windows 便携版";
+        title=addHeading("软件更新","当前版本 " OE_VERSION "  ·  "+edition);
 #else
         setFixedWidth(440);
         auto *body=new QVBoxLayout(this);
-#endif
         body->setContentsMargins(24,24,24,20);
         body->setSpacing(14);
         auto *top=new QHBoxLayout;
-#ifdef Q_OS_WIN
-        auto *icon=text("");icon->setPixmap(brandIcon().pixmap(QSize(40,40),devicePixelRatioF()));
-        top->setSpacing(12);top->addWidget(icon);
-#else
         auto *icon=text("");icon->setPixmap(brandIcon().pixmap(48));
         top->addWidget(icon);top->addSpacing(6);
-#endif
         auto *labels=new QVBoxLayout;
         labels->addWidget(title=text("软件更新","heading"));
         QString edition;
 #ifdef Q_OS_MACOS
         edition="macOS · Apple 芯片";
-#elif defined(Q_OS_WIN)
-        cleanInstaller(settings);
-        package=isWindowsInstallation()?UpdatePackage::WindowsSetup:UpdatePackage::WindowsPortable;
-        edition=package==UpdatePackage::WindowsSetup?"Windows · 安装版":"Windows · 便携版";
 #endif
         labels->addWidget(text("当前版本  " OE_VERSION "    /    "+edition,"muted"));
         top->addLayout(labels,1);
         body->addLayout(top);
+#endif
         body->addWidget(detail=text("","help"));
         detail->setWordWrap(true);
-        detail->setMinimumHeight(44);
         body->addWidget(bar=new QProgressBar);
         bar->setTextVisible(false);
+#ifdef Q_OS_WIN
+        detail->setMinimumHeight(40);
+        bar->setFixedHeight(4);
+#else
+        detail->setMinimumHeight(44);
         bar->setFixedHeight(5);
+#endif
         bar->hide();
         body->addWidget(rule());
         auto *limits=new QHBoxLayout;
         auto *caption=text("下载并发上限");
         connections=combo();
         connections->setObjectName("downloadConnections");
+#ifdef Q_OS_WIN
+        connections->setFixedWidth(142);
+#else
         connections->setFixedWidth(138);
+#endif
         connections->setAccessibleName(caption->text());
         caption->setBuddy(connections);
         const QString hint="实际并发数取决于文件大小和服务器支持。网络不稳定时可选择单路下载。";
@@ -107,16 +106,12 @@ public:
         auto *description=text("每天最多自动查询一次 GitHub。下载和安装都需你确认。","muted");
 #ifdef Q_OS_WIN
         auto *preference=new QVBoxLayout;
-        preference->setSpacing(4);
+        preference->setSpacing(3);
         preference->addWidget(automatic);
-        description->setContentsMargins(26,0,0,0);description->setWordWrap(true);
+        description->setContentsMargins(27,0,0,0);description->setWordWrap(true);
         preference->addWidget(description);
         body->addLayout(preference);
-        auto *footer=new QFrame;
-        footer->setObjectName("updateActions");
-        outer->addWidget(footer);
-        auto *row=new QHBoxLayout(footer);
-        row->setContentsMargins(20,14,20,14);row->setSpacing(8);
+        auto *row=dialogButtons;
 #else
         body->addWidget(automatic);
         body->addWidget(description);
@@ -219,7 +214,9 @@ private:
         setGlyph(indicator,"update");
         indicator->style()->unpolish(indicator);
         indicator->style()->polish(indicator);
+#ifndef Q_OS_WIN
         adjustSize();
+#endif
     }
     void check(){
         stage.reset();temp.reset();

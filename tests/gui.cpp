@@ -43,7 +43,12 @@ int main(int argc,char **argv) {
     oe::installStyle(app);
     oe::MainWindow window;
     if (app.platformName()=="windows") window.setAttribute(Qt::WA_DontShowOnScreen);
-    window.resize(1120,738);window.show();
+#ifdef Q_OS_WIN
+    const QSize standard(1140,742);
+#else
+    const QSize standard(1120,738);
+#endif
+    window.resize(standard);window.show();
     auto wait=[&](const std::function<bool()> &predicate,int limit=20000){
         QElapsedTimer t;t.start();
         do{
@@ -255,6 +260,25 @@ int main(int argc,char **argv) {
     auto *queue=window.findChild<QWidget*>("queue");
     auto *footer=window.findChild<QWidget*>("footer");
     REQUIRE(queue&&footer);
+    auto *header=window.findChild<QWidget*>("header");
+    REQUIRE(header&&header->height()==44&&runner->width()==364&&footer->height()==60);
+    REQUIRE(queue->x()==16&&runner->x()-queue->geometry().right()==15);
+    REQUIRE(header->findChildren<QPushButton*>("theme").size()==1);
+    auto centered=[](QDialog *dialog){
+        auto *panel=dialog->findChild<QFrame*>("dialogPanel");
+        return panel&&dialog->rect().contains(panel->geometry())
+            &&(panel->geometry().center()-dialog->rect().center()).manhattanLength()<=2;
+    };
+    bool aboutVisible=false;
+    QTimer::singleShot(0,&window,[&]{
+        if(auto *dialog=window.findChild<QDialog*>("about")){
+            aboutVisible=dialog->isVisible()&&centered(dialog)&&dialog->findChild<QFrame*>("dialogActions")
+                &&dialog->grab().save(scratch.filePath("about.png"));
+            dialog->reject();
+        }
+    });
+    REQUIRE(button("关于"));button("关于")->click();
+    REQUIRE(aboutVisible);
     REQUIRE(queue->y()==runner->y()&&queue->height()==runner->size().height());
     REQUIRE(footer->width()==window.width()&&footer->geometry().bottom()==window.rect().bottom());
     const auto page=QRect(queue->mapTo(&window,QPoint()),queue->size());
@@ -294,8 +318,10 @@ int main(int argc,char **argv) {
 #ifdef Q_OS_MACOS
     REQUIRE(checkMacGlass(&window,true));
 #endif
+#ifndef Q_OS_WIN
     REQUIRE(oe::darkMode()&&button("深色模式")&&button("浅色模式"));
-#ifdef Q_OS_WIN
+#else
+    REQUIRE(oe::darkMode()&&button("浅色模式")&&!button("深色模式"));
     // A blank strip inside the settings card should share the ambient tint.
     // Sample the complete window so that transition layers are included.
     auto panelTone=[&](int y){
@@ -306,7 +332,11 @@ int main(int argc,char **argv) {
     const QColor darkTop=panelTone(24),darkBottom=panelTone(runner->size().height()-24);
 #endif
     button("浅色模式")->click();
+#ifdef Q_OS_WIN
+    REQUIRE(!oe::darkMode()&&button("深色模式")&&!button("浅色模式"));
+#else
     REQUIRE(!oe::darkMode()&&button("浅色模式")->isChecked());
+#endif
     REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
              .value("dark",true).toBool());
 #ifdef Q_OS_WIN
@@ -363,11 +393,14 @@ int main(int argc,char **argv) {
     menuMouse(preset,0,QEvent::MouseButtonPress);
     menuMouse(preset,0,QEvent::MouseButtonRelease);
     REQUIRE(!preset->view()->isVisible()&&preset->currentIndex()==0);
+#ifndef Q_OS_WIN
     REQUIRE(oe::darkMode()&&button("深色模式")->isChecked());
     REQUIRE(button("深色模式")->parentWidget()->width()<100);
-#ifdef Q_OS_WIN
+#else
+    REQUIRE(oe::darkMode()&&button("浅色模式"));
+    REQUIRE(button("浅色模式")->size()==QSize(32,30));
     window.resize(910,480);cap("short");
-    REQUIRE(window.size()==QSize(910,480));
+    REQUIRE(window.size()==QSize(910,480)&&runner->width()==326);
     REQUIRE(!button("选择视频")->visibleRegion().isEmpty()&&footer->geometry().bottom()<480);
 #endif
     window.resize(910,570);cap("empty-compact");
@@ -375,7 +408,7 @@ int main(int argc,char **argv) {
     REQUIRE(checkMacGlass(&window,true));
 #endif
     REQUIRE(window.size()==QSize(910,570));
-    window.resize(1120,738);
+    window.resize(standard);
     REQUIRE(!estimate->isVisible());
     REQUIRE(!oe::brandIcon().pixmap(30).isNull());
 #ifdef Q_OS_MACOS
@@ -421,18 +454,24 @@ int main(int argc,char **argv) {
 #endif
     QApplication::sendEvent(&window,&enter);
     REQUIRE(enter.isAccepted());
+#ifdef Q_OS_WIN
+    cap("drop");
+#endif
     REQUIRE(window.findChild<QWidget*>("drop")->property("dragging").toBool());
     QDropEvent drop(QPointF(80,80),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(&window,&drop);
     REQUIRE(!window.findChild<QWidget*>("drop")->property("dragging").toBool());
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
 #ifdef Q_OS_WIN
-    // The detailed reflection fades out on import, leaving the same calm
-    // frosted plane below the last row as the rest of the queue.
+    // Imported clips float directly on Mica and keep their own rounded outline.
+    const auto cards=queue->findChildren<QFrame*>("card");
+    REQUIRE(cards.size()==3&&queue->findChildren<QFrame*>("stack").isEmpty());
+    REQUIRE(cards[1]->y()-cards[0]->geometry().bottom()==9);
+    REQUIRE(button("添加文件夹")&&button("添加文件夹")->size()==QSize(32,32));
     REQUIRE(wait([&]{
         const auto image=window.grab(page).toImage();
         const int mid=image.width()/2,y=image.height()-24;
-        if(oe::reduceTransparency())return image.pixelColor(mid,y)==cardColour;
+        if(oe::reduceTransparency())return image.pixelColor(mid,y)==oe::fluent::base();
         if(image.pixelColor(mid,y)==welcome.pixelColor(mid,y))return false;
         int low=255,high=0;
         for(int x=mid-24;x<mid+24;++x){
@@ -518,6 +557,9 @@ int main(int argc,char **argv) {
     QSpinBox *factor=nullptr;
     for(auto *s:runner->findChildren<QSpinBox*>())if(s->maximum()==51)factor=s;
     REQUIRE(factor&&factor->isVisible()&&factor->value()==14);
+#ifdef Q_OS_WIN
+    REQUIRE(button("专业参数")->accessibleDescription().contains("系数 14"));
+#endif
     slider->setValue(0);REQUIRE(factor->value()==34);
     factor->setValue(19);idle();REQUIRE(factor->value()==19&&slider->value()==3);
     slider->setValue(2);idle();REQUIRE(factor->value()==22);
@@ -528,6 +570,9 @@ int main(int argc,char **argv) {
     compare->setValue(41);idle();
     auto *dialog=qobject_cast<QDialog*>(compare->window());
     REQUIRE(dialog&&dialog->isVisible());
+#ifdef Q_OS_WIN
+    REQUIRE(centered(dialog));
+#endif
     REQUIRE(click("节省空间"));
     REQUIRE(wait([&]{return compare->objectName()=="comparisonReady";},60000));
     REQUIRE(compare->value()==41);
@@ -553,6 +598,16 @@ int main(int argc,char **argv) {
     REQUIRE(click("版本"));
     REQUIRE(!estimate->isVisible());
     REQUIRE(window.findChildren<QWidget*>("version").size()==4);
+#ifdef Q_OS_WIN
+    auto *first=combo("版本 1 的预设"),*second=combo("版本 2 的预设");
+    REQUIRE(first&&second);
+    auto *card=first->parentWidget()->parentWidget()->parentWidget();
+    REQUIRE(card->objectName()=="card"&&card->isAncestorOf(second));
+    REQUIRE(card->findChildren<QWidget*>("version").size()==2);
+    REQUIRE(card->findChildren<QFrame*>("rule").size()==1);
+    REQUIRE(button("音频与字幕")->isChecked());
+    cap("versions");
+#endif
     REQUIRE(!slider->isVisible()&&combo("剪辑规格"));
     REQUIRE(click("视频设置"));
     REQUIRE(combo("视频编码")&&combo("视频编码")->currentData()=="prores");
@@ -576,8 +631,15 @@ int main(int argc,char **argv) {
     slider->setValue(3);idle();REQUIRE(factor->value()==18);
     REQUIRE(combo("最大高度"));
     combo("最大高度")->setCurrentIndex(combo("最大高度")->findData(720));idle();
+#ifdef Q_OS_WIN
+    REQUIRE(button("视频设置")->accessibleDescription().contains("720p"));
+#endif
     REQUIRE(click("视频设置"));
+#ifdef Q_OS_WIN
+    REQUIRE(button("音频与字幕")&&button("音频与字幕")->isChecked());
+#else
     REQUIRE(click("音频与字幕"));
+#endif
     for(auto *b:runner->findChildren<QCheckBox*>())if(b->isVisible()&&!b->isChecked())b->click();
     idle();cap("tracks");
     REQUIRE(click("音频与字幕"));cap("inspector");
@@ -592,14 +654,19 @@ int main(int argc,char **argv) {
     menuKey(matrix,Qt::Key_Escape);
     REQUIRE(!matrix->view()->isVisible()&&matrix->currentIndex()==0);
     REQUIRE(click("专业参数"));
+#ifdef Q_OS_WIN
+    window.resize(910,620);cap("compact");
+    REQUIRE(window.size()==QSize(910,620)&&runner->width()==326);
+#else
     window.resize(920,600);cap("compact");
     REQUIRE(window.size()==QSize(920,600));
+#endif
     REQUIRE(!sizeBar->visibleRegion().isEmpty()&&!button("开始转码")->visibleRegion().isEmpty());
 #ifdef Q_OS_WIN
     window.resize(910,480);cap("short-queue");
     REQUIRE(window.size()==QSize(910,480)&&!button("开始转码")->visibleRegion().isEmpty());
 #endif
-    window.resize(1120,738);
+    window.resize(standard);
     REQUIRE(click("返回整批"));
     REQUIRE(combo("整批预设")&&slider->value()==2);
     REQUIRE(scope->text().contains("2 个输出"));
@@ -611,18 +678,56 @@ int main(int argc,char **argv) {
     REQUIRE(factor->value()==18);
     REQUIRE(click("返回整批"));
     cap("batch");
-    REQUIRE(button("开始转码"));button("开始转码")->click();idle();cap("progress");
+    REQUIRE(button("开始转码"));button("开始转码")->click();
+#ifdef Q_OS_WIN
+    REQUIRE(!runner->isVisible()&&!button("添加视频")&&button("关闭提示"));
+    REQUIRE(window.findChild<QProgressBar*>("queueProgress")->isVisible());
+    // Rows are created during the click and shown on the next layout pass.
+    REQUIRE(wait([&]{
+        int active=0;
+        for(auto *strip:queue->findChildren<QProgressBar*>("clipProgress"))
+            if(strip->isVisible()&&strip->height()==3)++active;
+        return active==1;
+    },1500));
+#endif
+    idle();cap("progress");
+#ifdef Q_OS_WIN
+    // Capture running data from the encoder, including a sub-row when possible.
+    wait([&]{
+        if(!button("停止全部"))return true;
+        for(auto *strip:queue->findChildren<QProgressBar*>("clipProgress")){
+            if(!strip->isVisible()||strip->value()<=0||strip->value()>=99)continue;
+            window.centralWidget()->layout()->activate();
+            return window.grab().save(scratch.filePath("encoding.png"));
+        }
+        return false;
+    },1200);
+    if(button("停止全部")){
+        REQUIRE(button("关闭提示"));button("关闭提示")->click();
+        REQUIRE(!window.findChild<QFrame*>("infoBar")->isVisible());
+    }
+#endif
     button("浅色模式")->click();button("深色模式")->click();
     REQUIRE(wait([&]{return button("再次转码")||button("重试失败项")||(button("开始转码")&&button("开始转码")->isEnabled());},120000));
     cap("done");
     for(auto *l:window.findChildren<QLabel*>())if(l->isVisible()&&l->objectName()=="err")qCritical()<<l->toolTip();
     REQUIRE(button("再次转码"));
 #ifdef Q_OS_WIN
+    REQUIRE(window.findChild<QFrame*>("infoBar")->isVisible());
+    int completed=0;
+    for(auto *msg:queue->findChildren<QLabel*>("ok")){
+        if(msg->isVisible()&&msg->property("finished").toBool()&&msg->text().startsWith("已完成")){
+            REQUIRE(msg->width()>=178);
+            REQUIRE(msg->text().contains("%")||msg->text().contains("大小相近"));
+            ++completed;
+        }
+    }
+    REQUIRE(completed==4);
     window.resize(910,570);cap("done-compact");
     REQUIRE(button("打开目录")&&!button("打开目录")->icon().isNull());
     for(auto *name:window.findChildren<QLabel*>("name"))
         if(name->isVisible()&&name->parentWidget()->objectName()=="version")REQUIRE(name->width()>=72);
-    window.resize(1120,738);idle();
+    window.resize(standard);idle();
     REQUIRE(button("打开目录")&&button("打开目录")->text()=="打开目录");
 #endif
     REQUIRE(scratch.entryList({"*.mp4","*.mov","*.mkv","*.webm"},QDir::Files).size()==7);
@@ -640,6 +745,19 @@ int main(int argc,char **argv) {
     button("开始转码")->click();
     REQUIRE(wait([&]{return button("重试失败项")&&button("详情");},60000));
     REQUIRE(scratch.entryList({"* (2).mkv"},QDir::Files).size()==2);
+#ifdef Q_OS_WIN
+    cap("failed");
+    bool detailsVisible=false;
+    QTimer::singleShot(0,&window,[&]{
+        if(auto *dialog=window.findChild<QDialog*>("taskDetails")){
+            detailsVisible=dialog->isVisible()&&centered(dialog)&&dialog->findChild<QFrame*>("dialogActions")
+                &&dialog->grab().save(scratch.filePath("details.png"));
+            dialog->reject();
+        }
+    });
+    button("详情")->click();
+    REQUIRE(detailsVisible);
+#endif
     REQUIRE(QFile::rename(moved,samples[0]));
     button("重试失败项")->click();
     REQUIRE(wait([&]{return button("再次转码");},60000));
@@ -672,7 +790,7 @@ int main(int argc,char **argv) {
     auto *scroll=list->verticalScrollBar();
     scroll->setValue(scroll->maximum());
     idle();
-    // The queue scrolls in its own card. Neither adjacent surface should
+    // The cards scroll together. Neither adjacent surface should
     // depend on the geometry or colour of a thumbnail outside the viewport.
     const auto posters=list->findChildren<QLabel*>("poster");
     REQUIRE(posters.size()==paths.size());

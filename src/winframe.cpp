@@ -218,15 +218,31 @@ QColor systemColor(int index){
     const auto c=GetSysColor(index);
     return QColor(GetRValue(c),GetGValue(c),GetBValue(c));
 }
-QColor base(){return highContrast()?systemColor(COLOR_WINDOW):QColor(darkMode()?"#192330":"#e8f0f7");}
-QColor card(){return highContrast()?base():QColor(darkMode()?"#243140":"#f7fafc");}
-QColor control(){return highContrast()?systemColor(COLOR_BTNFACE):QColor(darkMode()?"#354456":"#ffffff");}
-QColor text(){return highContrast()?systemColor(COLOR_WINDOWTEXT):QColor(darkMode()?"#f7f8fa":"#1c1d20");}
-QColor muted(){return highContrast()?text():QColor(darkMode()?"#c9d5e3":"#445569");}
-QColor accent(){return highContrast()?systemColor(COLOR_HIGHLIGHT):QColor(darkMode()?"#ffa34d":"#fa811e");}
-QColor onAccent(){return highContrast()?systemColor(COLOR_HIGHLIGHTTEXT):QColor("#241504");}
-QColor line(){return highContrast()?text():(darkMode()?QColor(255,255,255,25):QColor(0,0,0,23));}
-QColor hover(){return highContrast()?control():darkMode()?QColor(255,255,255,15):QColor(0,0,0,10);}
+QColor base(){return highContrast()?systemColor(COLOR_WINDOW):QColor(darkMode()?"#202020":"#f3f3f3");}
+QColor card(){return highContrast()?base():QColor(darkMode()?"#2d2d2d":"#fbfbfb");}
+QColor control(){return highContrast()?systemColor(COLOR_BTNFACE):QColor(darkMode()?"#383838":"#ffffff");}
+QColor text(){return highContrast()?systemColor(COLOR_WINDOWTEXT):QColor(darkMode()?"#ffffff":"#191919");}
+QColor muted(){return highContrast()?text():QColor(darkMode()?"#d0d0d0":"#5e5e5e");}
+QColor accent(){return highContrast()?systemColor(COLOR_HIGHLIGHT):QColor(darkMode()?"#ff9a44":"#c85103");}
+QColor onAccent(){return highContrast()?systemColor(COLOR_HIGHLIGHTTEXT):QColor(darkMode()?"#1a0d02":"#ffffff");}
+QColor line(){return highContrast()?text():(darkMode()?QColor(255,255,255,21):QColor(0,0,0,18));}
+QColor hover(){return highContrast()?control():darkMode()?QColor(255,255,255,15):QColor(0,0,0,11);}
+QColor success(){return highContrast()?text():QColor(darkMode()?"#6ccb5f":"#0f7b0f");}
+QColor danger(){return highContrast()?text():QColor(darkMode()?"#ff99a4":"#c42b1c");}
+QColor cardFill(bool hovered){
+    if(reduceTransparency())return hovered?control():card();
+    return QColor(255,255,255,darkMode()?(hovered?18:13):(hovered?240:199));
+}
+QColor secondaryFill(){
+    if(reduceTransparency())return control();
+    return darkMode()?QColor(255,255,255,8):QColor(246,246,246,163);
+}
+QColor selection(bool stroke){
+    if(highContrast())return stroke?text():QColor(Qt::transparent);
+    auto color=accent();
+    color.setAlpha(darkMode()?(stroke?66:26):(stroke?61:19));
+    return color;
+}
 
 void prepareFrame(Canvas *canvas){
     if(QGuiApplication::platformName()!="windows")return;

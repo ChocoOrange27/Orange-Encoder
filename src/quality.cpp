@@ -10,6 +10,13 @@
 #include <QWheelEvent>
 
 namespace oe {
+namespace {
+#ifdef Q_OS_WIN
+constexpr qreal trackInset=13; // Include the keyboard focus ring at both ends.
+#else
+constexpr qreal trackInset=16;
+#endif
+}
 int qualityAt(const QString &codec, int step) {
     const int balanced=balancedQuality(codec);
     constexpr int offset[]={12,6,0,-4,-8};
@@ -38,15 +45,22 @@ QString qualityHint(const Options &o) {
 QualitySlider::QualitySlider():QSlider(Qt::Horizontal),response(this) {
     setRange(0,4);setValue(2);setPageStep(1);
 #ifdef Q_OS_WIN
-    setFixedHeight(47);
+    setFixedHeight(60);
 #else
     setFixedHeight(65);
 #endif
     setFocusPolicy(Qt::StrongFocus);setCursor(Qt::PointingHandCursor);
     setAccessibleName("画质");
     setAccessibleDescription("五档画质。向左减小体积，向右保留更多细节。");
+#ifdef Q_OS_WIN
+    motion.setDuration(100);
+    QEasingCurve ease(QEasingCurve::BezierSpline);
+    ease.addCubicBezierSegment({.1,.9},{.2,1.},{1.,1.});
+    motion.setEasingCurve(ease);
+#else
     motion.setDuration(140);
     motion.setEasingCurve(QEasingCurve::OutCubic);
+#endif
     connect(&motion,&QVariantAnimation::valueChanged,this,[this](const QVariant &v){
         position=v.toReal();update();
     });
@@ -70,7 +84,7 @@ void QualitySlider::settle(int step){
 void QualitySlider::trackPointer(qreal x){
     // The handle follows the pointer continuously. Only the five discrete stops
     // are exposed to the encoder, size estimates and accessibility clients.
-    position=qBound(0.,(x-16)*4/qMax(1,width()-32),4.);
+    position=qBound(0.,(x-trackInset)*4/qMax(1.,width()-2*trackInset),4.);
     setValue(qRound(position));update();
 }
 void QualitySlider::mousePressEvent(QMouseEvent *e) {
@@ -87,43 +101,51 @@ void QualitySlider::wheelEvent(QWheelEvent *e) { e->ignore(); }
 
 void QualitySlider::paintEvent(QPaintEvent *) {
     const qreal step=isSliderDown()||motion.state()==QAbstractAnimation::Running?position:value();
-    const qreal start=16,span=width()-2*start,knob=start+step*span/4;
+    const qreal start=trackInset,span=width()-2*start,knob=start+step*span/4;
 #ifdef Q_OS_WIN
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     if(!isEnabled())p.setOpacity(.5);
-    constexpr qreal y=15;
+    constexpr qreal y=18;
     const QPointF center(knob,y);
-    const bool contrast=fluent::highContrast();
-    auto idle=fluent::muted();
-    if(!contrast)idle.setAlpha(140);
+    const bool contrast=fluent::highContrast(),dark=darkMode();
+    const QColor idle=contrast?fluent::text():dark?QColor(255,255,255,61):QColor(0,0,0,51);
     p.setPen(QPen(idle,4,Qt::SolidLine,Qt::RoundCap));
     p.drawLine(QPointF(start,y),QPointF(start+span,y));
     p.setPen(QPen(fluent::accent(),4,Qt::SolidLine,Qt::RoundCap));
     if(step>0)p.drawLine(QPointF(start,y),center);
 
-    // The outer ring stays fixed. Only the inner dot responds to hover/press.
-    const qreal hover=response.hover()*qMax(0.,1-qAbs(response.focus().x()-knob)/40);
-    const qreal radius=6+hover-1.5*qBound(0.,response.press(),1.);
-    if(!contrast){
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0,0,0,25));
-        p.drawEllipse(center+QPointF(0,1),11.,11.);
+    p.setPen(Qt::NoPen);
+    QColor passed=fluent::accent();
+    if(!contrast)passed.setAlpha(184);
+    const QColor tick=contrast?fluent::text():dark?QColor(255,255,255,56):QColor(0,0,0,56);
+    for(int i=0;i<=4;++i){
+        p.setBrush(i<=value()?passed:tick);
+        p.drawRoundedRect(QRectF(start+span*i/4-1,32,2,5),1,1);
     }
-    p.setBrush(fluent::control());
-    p.setPen(QPen(contrast?fluent::text():fluent::line(),1));
-    p.drawEllipse(center,10.,10.);
+    // The 20 px outer ring stays fixed. Only the inner dot changes size.
+    const qreal press=qBound(0.,response.press(),1.);
+    const qreal radius=(6.+response.hover())*(1.-press)+4.75*press;
+    if(!contrast){
+        p.setBrush(QColor(0,0,0,17));
+        for(int i=0;i<4;++i)
+            p.drawEllipse(center+QPointF(0,1),10.+i*.75,10.+i*.75);
+    }
+    p.setBrush(contrast?fluent::control():QColor(dark?"#3d3d3d":"#ffffff"));
+    p.setPen(QPen(contrast?fluent::text():dark?QColor(255,255,255,41):QColor(0,0,0,41),1));
+    p.drawEllipse(center,9.5,9.5);
     p.setPen(Qt::NoPen);
     p.setBrush(fluent::accent());
     p.drawEllipse(center,radius,radius);
     if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
         p.setPen(QPen(fluent::text(),2));p.setBrush(Qt::NoBrush);
-        p.drawEllipse(center,13.,13.);
+        p.drawEllipse(center,12.,12.);
     }
     auto font=p.font();font.setPixelSize(12);p.setFont(font);
-    p.setPen(fluent::muted());
-    const QRect labels(0,27,width(),20);
+    p.setPen(contrast?fluent::text():dark?QColor(255,255,255,138):QColor(0,0,0,117));
+    const QRect labels(0,40,width(),18);
     p.drawText(labels,Qt::AlignLeft|Qt::AlignVCenter,"更小体积");
+    p.drawText(labels,Qt::AlignCenter,"均衡");
     p.drawText(labels,Qt::AlignRight|Qt::AlignVCenter,"更清晰");
 #else
     const bool dark=darkMode();

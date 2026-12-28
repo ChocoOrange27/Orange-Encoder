@@ -16,7 +16,7 @@ public:
         setAttribute(Qt::WA_OpaquePaintEvent);
         setFocusPolicy(Qt::NoFocus);
         hide();
-        transition.setDuration(220);
+        transition.setDuration(180);
         transition.setEasingCurve(QEasingCurve::InOutSine);
         transition.setStartValue(1.);
         transition.setEndValue(0.);
@@ -45,11 +45,10 @@ public:
         next={};
         previous=std::move(frame);
         setGeometry(parentWidget()->rect());
-        // The selection indicator has its own live slide. Also keep the
-        // system caption buttons clear of the cached client image.
+        // Keep the live theme toggle and the native caption outside the fade.
         if(auto *header=parentWidget()->findChild<QWidget*>("header")){
             QRegion area(rect());
-            if(auto *toggle=header->findChild<QWidget*>("appearance"))
+            if(auto *toggle=header->findChild<QWidget*>("theme"))
                 area-=QRect(toggle->mapTo(parentWidget(),QPoint()),toggle->size());
             const auto reserved=header->layout()->contentsMargins().right();
             area-=QRect(width()-reserved,0,reserved,header->height());
@@ -101,9 +100,7 @@ void beginThemeTransition(){
 
 Canvas::Canvas(QWidget *parent):QWidget(parent){
     prepareFrame(this);
-    // Generate the other palette once while idle, outside a theme click.
-    QTimer::singleShot(350,this,[this]{if(!highContrast())prepareScene(!darkMode());});
-    fade.setDuration(165);
+    fade.setDuration(180);
     fade.setEasingCurve(QEasingCurve::OutCubic);
     connect(&fade,&QVariantAnimation::valueChanged,this,[this](const QVariant &v){
         artOpacity=v.toReal();
@@ -114,16 +111,10 @@ void Canvas::transitionTheme(){
     if(!overlay)overlay=new ThemeFade(this);
     overlay->start();
 }
-void Canvas::prepareScene(bool dark){
-    if(!artwork[dark].isNull())return;
-    artwork[dark]=landscape(dark);
-    // Downsample the same sky and water into a low-frequency colour field.
-    // No screen capture, background blur pass or per-frame scene generation.
-    frost[dark]=artwork[dark].scaled(30,20,Qt::IgnoreAspectRatio,Qt::SmoothTransformation)
-        .scaled(240,160,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
-}
 void Canvas::bind(QWidget *queuePane,QWidget *settingsPane,QWidget *footer,QStackedWidget *contents){
     queue=queuePane;
+    drop=contents->widget(0);
+    drop->installEventFilter(this);
     settings=settingsPane;
     bar=footer;
     for(auto *w:{queuePane,settingsPane,footer})w->installEventFilter(this);
@@ -132,6 +123,7 @@ void Canvas::bind(QWidget *queuePane,QWidget *settingsPane,QWidget *footer,QStac
 }
 bool Canvas::eventFilter(QObject *object,QEvent *event){
     switch(event->type()){
+    case QEvent::DynamicPropertyChange:
     case QEvent::Move:case QEvent::Resize:case QEvent::Hide:case QEvent::Show:
         update();break;
     default:break;
@@ -156,6 +148,43 @@ void Canvas::changePage(int index){
     fade.setEndValue(end);
     fade.start();
 }
+// The welcome artwork is anchored to the bottom of the drop target. Keeping
+// its geometry in design units gives crisp edges even on a scaled display.
+static void horizon(QPainter &p,const QRectF &bounds,bool dark){
+    p.translate(bounds.center().x(),bounds.bottom());
+    const double scale=qMax(bounds.width()/760.,bounds.height()/580.);
+    p.scale(scale,scale);
+    p.translate(-380,-580);
+    auto sun=QColor(dark?"#ffaa5c":"#ffba75");
+    QRadialGradient glow(426,360,334);
+    sun.setAlpha(87);glow.setColorAt(0,sun);
+    sun.setAlpha(28);glow.setColorAt(.48,sun);
+    sun.setAlpha(0);glow.setColorAt(1,sun);
+    p.fillRect(0,0,760,580,glow);
+    auto gradient=[](int start,int end,QColor a,QColor b){
+        QLinearGradient g(0,start,0,end);
+        g.setColorAt(0,a);g.setColorAt(1,b);
+        return g;
+    };
+    p.setPen(Qt::NoPen);
+    p.setBrush(gradient(360,520,dark?QColor(83,114,146,92):QColor(154,186,212,122),
+                                dark?QColor(44,68,92,26):QColor(196,218,235,41)));
+    p.drawPolygon(QPolygonF{{0,448},{95,408},{185,436},{290,388},{398,442},{516,376},
+                            {630,416},{760,368},{760,580},{0,580}});
+    p.setBrush(gradient(400,560,dark?QColor(38,64,89,153):QColor(124,162,194,122),
+                                dark?QColor(23,40,56,107):QColor(168,196,218,71)));
+    p.drawPolygon(QPolygonF{{0,472},{130,426},{254,468},{372,448},{480,486},
+                            {615,418},{760,452},{760,580},{0,580}});
+    auto water=gradient(485,580,dark?QColor(36,56,76,71):QColor(182,208,228,61),
+                                dark?QColor(17,29,42,143):QColor(132,166,196,97));
+    sun.setAlpha(31);water.setColorAt(.5,sun);
+    p.fillRect(0,486,760,94,water);
+    p.setBrush(gradient(440,580,dark?QColor(20,35,50,189):QColor(94,134,168,112),
+                                dark?QColor(15,27,39,214):QColor(74,112,146,133)));
+    p.drawPolygon(QPolygonF{{0,462},{148,510},{276,544},{0,580}});
+    p.drawPolygon(QPolygonF{{760,448},{602,512},{478,552},{760,580}});
+}
+
 void Canvas::paintEvent(QPaintEvent *){
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
@@ -169,17 +198,20 @@ void Canvas::paintEvent(QPaintEvent *){
     p.setCompositionMode(QPainter::CompositionMode_Source);
     p.fillRect(rect(),translucent?QColor(Qt::transparent):base());
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    if(!highContrast()&&(!solid||artOpacity>0))prepareScene(dark);
     if(!solid){
-        p.save();
-        p.setOpacity(dark?.54:.62);
-        p.drawImage(rect(),frost[dark]);
-        p.restore();
-        QLinearGradient tint(0,0,0,height());
-        tint.setColorAt(0,dark?QColor(19,27,38,105):QColor(231,242,252,102));
-        tint.setColorAt(.57,dark?QColor(22,30,42,64):QColor(239,245,252,55));
-        tint.setColorAt(1,dark?QColor(10,24,37,80):QColor(225,239,250,102));
-        p.fillRect(rect(),tint);
+        // Let DWM supply the wallpaper colour. The two faint washes remain
+        // visible with the neutral fallback and in offscreen snapshots.
+        auto wash=[&](double x,double y,double rx,double ry,QColor tint){
+            p.save();
+            p.translate(x*width(),y*height());
+            p.scale(rx*width(),ry*height());
+            QRadialGradient g(0,0,1);
+            g.setColorAt(0,tint);tint.setAlpha(0);g.setColorAt(1,tint);
+            p.fillRect(QRectF(-1,-1,2,2),g);
+            p.restore();
+        };
+        wash(.18,.12,.525,.455,dark?QColor(74,110,152,23):QColor(145,186,224,28));
+        wash(.86,.88,.442,.408,dark?QColor(235,140,64,15):QColor(240,174,124,20));
     }
     if(caption){
         // DWM paints its glyphs below the client surface. Leave the top
@@ -192,49 +224,39 @@ void Canvas::paintEvent(QPaintEvent *){
         p.fillRect(0,0,width(),112,top);
         p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     }
-    for(auto *pane:{queue.data(),settings.data()}){
-        if(!pane||pane->isHidden())continue;
-        const auto bounds=QRectF(pane->geometry()).adjusted(.5,.5,-.5,-.5);
+    auto layer=[&](const QRect &rect,bool welcome){
+        const auto bounds=QRectF(rect).adjusted(.5,.5,-.5,-.5);
         QPainterPath path;
-        path.addRoundedRect(bounds,12,12);
-        if(solid){
-            p.fillPath(path,card());
-        }else{
-            QLinearGradient glaze(bounds.topLeft(),bounds.bottomRight());
-            glaze.setColorAt(0,dark?QColor(100,128,156,46):QColor(255,255,255,182));
-            glaze.setColorAt(.48,dark?QColor(39,53,70,86):QColor(251,253,255,142));
-            glaze.setColorAt(1,dark?QColor(24,38,54,78):QColor(241,249,255,111));
-            p.fillPath(path,glaze);
-        }
-        if(pane==queue&&artOpacity>0&&!highContrast()){
-            const auto &art=artwork[dark];
+        path.addRoundedRect(bounds,8,8);
+        p.save();
+        if(welcome)p.setOpacity(artOpacity);
+        const bool dragging=welcome&&drop&&drop->property("dragging").toBool();
+        const QColor fill=solid?card():dark?QColor(44,44,44,158):QColor(255,255,255,158);
+        p.fillPath(path,dragging?selection():fill);
+        if(welcome&&!highContrast()){
             p.save();
             p.setClipPath(path,Qt::IntersectClip);
-            const qreal h=qMin(bounds.height()*.92,bounds.width()*.78);
-            const qreal w=qMax(bounds.width(),h*art.width()/art.height());
-            QRectF scene(bounds.center().x()-w/2,bounds.bottom()-h,w,h);
-            p.setOpacity(artOpacity);
-            p.drawImage(scene,art);
-            QLinearGradient veil(scene.topLeft(),scene.bottomLeft());
-            auto tone=solid?card():QColor(dark?"#233448":"#eaf3fb");
-            veil.setColorAt(0,tone);
-            tone.setAlpha(184);veil.setColorAt(.32,tone);
-            tone.setAlpha(dark?171:155);veil.setColorAt(.58,tone);
-            tone.setAlpha(32);veil.setColorAt(.78,tone);
-            tone.setAlpha(7);veil.setColorAt(1,tone);
-            p.fillRect(bounds,veil);
+            p.setOpacity(artOpacity*(dragging?.25:dark?.72:.52));
+            horizon(p,bounds,dark);
             p.restore();
         }
-        if(solid)p.strokePath(path,QPen(line(),1));
-        else{
-            QLinearGradient rim(bounds.topLeft(),bounds.bottomLeft());
-            rim.setColorAt(0,QColor(255,255,255,dark?52:204));
-            rim.setColorAt(1,dark?QColor(225,241,255,23):QColor(57,93,123,36));
-            p.strokePath(path,QPen(rim,1));
-        }
+        if(!dragging)p.strokePath(path,QPen(line(),1));
+        p.restore();
+    };
+    if(settings&&!settings->isHidden())layer(settings->geometry(),false);
+    if(queue&&drop&&artOpacity>0){
+        // A hidden stacked page keeps its previous height. When the queue
+        // toolbar appears the stack moves down, so that stale height would
+        // leave a strip of the fading artwork outside the invalidated area.
+        const auto target=drop->isVisible()
+            ?QRect(drop->mapTo(this,QPoint()),drop->size()):queue->geometry();
+        p.save();
+        p.setClipRect(queue->geometry(),Qt::IntersectClip);
+        layer(target,true);
+        p.restore();
     }
     if(bar&&!bar->isHidden()){
-        if(!solid)p.fillRect(bar->geometry(),dark?QColor(18,30,45,68):QColor(250,253,255,91));
+        if(!solid)p.fillRect(bar->geometry(),dark?QColor(32,32,32,199):QColor(249,249,249,209));
         p.fillRect(0,bar->y(),width(),1,line());
     }
 }

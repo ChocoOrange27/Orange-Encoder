@@ -4,6 +4,7 @@
 #include "glass.h"
 #ifdef Q_OS_WIN
 #include "fluent.h"
+#include "contentdialog.h"
 #endif
 
 namespace oe {
@@ -38,6 +39,28 @@ protected:
 private:
     GlassResponse response{this};
 };
+#endif
+
+#ifdef Q_OS_WIN
+class UpdateButton final : public QPushButton {
+public:
+    using QPushButton::QPushButton;
+    void paintEvent(QPaintEvent *event) override{
+        QPushButton::paintEvent(event);
+        if(objectName()!="link")return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(fluent::accent());
+        p.drawEllipse(QRectF(width()-8,4,6,6));
+    }
+};
+
+void syncThemeButton(QPushButton *item){
+    setGlyph(item,darkMode()?"moon":"sun");
+    item->setAccessibleName(darkMode()?"浅色模式":"深色模式");
+    item->setToolTip("切换到"+item->accessibleName());
+}
 #endif
 
 class SectionButton final : public QPushButton {
@@ -102,6 +125,9 @@ QIcon symbol(const QString &name, const QColor &tint) {
         QPainterPath f;f.moveTo(3,19);f.lineTo(3,5);f.lineTo(10,5);f.lineTo(12,8);
         f.lineTo(21,8);f.lineTo(21,19);f.closeSubpath();p.drawPath(f);
     }
+#ifdef Q_OS_WIN
+    if(name=="play"||name=="stop")p.setPen(Qt::NoPen);
+#endif
     if(name=="play"){p.setBrush(color);p.drawPolygon(QPolygon{{7,5},{19,12},{7,19}});}
     if(name=="stop"){p.setBrush(color);p.drawRoundedRect(QRectF(6,6,12,12),1,1);}
     if(name=="info"){p.drawEllipse(QPoint(12,12),9,9);line(12,11,12,16);line(12,7,12,7);}
@@ -121,7 +147,7 @@ void setGlyph(QPushButton *b,const QString &glyph) {
 #ifdef Q_OS_WIN
     const auto tint=role=="primary"?fluent::onAccent():
         role=="link"?qApp->palette().color(QPalette::Link):
-        role=="tool"||role=="small"||role=="theme"?fluent::muted():fluent::text();
+        role=="tool"||role=="small"||role=="theme"||role=="ghost"?fluent::muted():fluent::text();
     b->setIcon(symbol(glyph,tint));
 #else
     if(role=="primary"){
@@ -140,7 +166,9 @@ void setGlyph(QPushButton *b,const QString &glyph) {
 QPushButton *button(const QString &label,const QString &style,const QString &glyph,QWidget *parent) {
     QPushButton *b;
     if(style=="section")b=new SectionButton(label,parent);
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+    else if(glyph=="update")b=new UpdateButton(label,parent);
+#else
     else if(style=="primary"||style=="secondary"||style=="plain")b=new GlassButton(label,parent);
 #endif
     else b=new QPushButton(label,parent);
@@ -182,15 +210,64 @@ void clearLayout(QLayout *layout){
     }
 }
 QIcon brandIcon(){return QIcon(":/assets/orange.ico");}
+#ifdef Q_OS_WIN
+TaskAction showTaskDetails(QWidget *parent,const QString &item,const QString &reason,
+                           const QString &details,bool canRetry,bool canEdit){
+    ContentDialog dialog(parent);
+    dialog.setObjectName("taskDetails");
+    dialog.setWindowTitle("任务详情");
+    dialog.addHeading("任务失败详情",item,0);
+    auto *message=text(reason,"help");
+    message->setWordWrap(true);
+    message->setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
+    dialog.dialogBody->addWidget(message);
+    if(!details.isEmpty())dialog.addLog(details,"任务日志");
+    auto *edit=button("修改设置","ghost");
+    auto *close=button("关闭");
+    auto *retry=button("重试此任务","primary");
+    edit->setEnabled(canEdit);
+    retry->setEnabled(canRetry);
+    dialog.dialogButtons->addWidget(edit);
+    dialog.dialogButtons->addStretch();
+    dialog.dialogButtons->addWidget(close);
+    dialog.dialogButtons->addWidget(retry);
+    QObject::connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);
+    QObject::connect(edit,&QPushButton::clicked,&dialog,[&dialog]{dialog.done(int(TaskAction::Edit));});
+    QObject::connect(retry,&QPushButton::clicked,&dialog,[&dialog]{dialog.done(int(TaskAction::Retry));});
+    close->setFocus();
+    return TaskAction(dialog.exec());
+}
+#endif
 void showAbout(QWidget *parent){
+#ifdef Q_OS_WIN
+    ContentDialog dialog(parent);
+    dialog.setObjectName("about");
+    dialog.setWindowTitle("关于 Orange Encoder");
+    dialog.setContentSize(430);
+    dialog.addHeading("Orange Encoder","版本 " OE_VERSION "  ·  GPL-3.0-only",44);
+    auto *description=text("本地视频转码与压缩工具。使用 Qt "+QString(qVersion())+
+                           "、FFmpeg 和 ffprobe，所有媒体文件仅在本机处理。","help");
+    description->setWordWrap(true);
+    dialog.dialogBody->addWidget(description);
+    dialog.addLog("FFmpeg   "+QDir::toNativeSeparators(tool("ffmpeg"))+"\nffprobe  "+
+                  QDir::toNativeSeparators(tool("ffprobe"))+"\nRepo     https://github.com/ChocoOrange27/Orange-Encoder",
+                  "转码组件与源码地址");
+    const auto folder=QDir(QCoreApplication::applicationDirPath()).filePath("licenses");
+    auto *licenses=button("查看开源许可","link");
+    licenses->setEnabled(QDir(folder).exists());
+    auto *close=button("关闭","primary");
+    dialog.dialogButtons->addWidget(licenses);
+    dialog.dialogButtons->addStretch();
+    dialog.dialogButtons->addWidget(close);
+    QObject::connect(licenses,&QPushButton::clicked,&dialog,[folder]{QDesktopServices::openUrl(QUrl::fromLocalFile(folder));});
+    QObject::connect(close,&QPushButton::clicked,&dialog,&QDialog::accept);
+    close->setDefault(true);
+    close->setFocus();
+    dialog.exec();
+#else
     QMessageBox box(parent);
     box.setWindowTitle("关于 Orange Encoder");
-#ifdef Q_OS_WIN
-    fluent::styleWindow(&box);
-    box.setIconPixmap(brandIcon().pixmap(QSize(48,48),box.devicePixelRatioF()));
-#else
     box.setIconPixmap(brandIcon().pixmap(56));
-#endif
     box.setText("Orange Encoder  " OE_VERSION);
 #ifdef Q_OS_MACOS
     const QString licenses="Contents/Resources/licenses";
@@ -208,6 +285,7 @@ void showAbout(QWidget *parent){
     box.addButton("关闭",QMessageBox::AcceptRole);
     box.exec();
     if(showLicenses&&box.clickedButton()==showLicenses)QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+#endif
 }
 
 void installStyle(QApplication &app){
@@ -231,12 +309,21 @@ void installStyle(QApplication &app){
 bool darkMode(){return qApp->property("dark").toBool();}
 
 QWidget *themeControl(){
-    auto *modes=new Segments(true);
 #ifdef Q_OS_WIN
-    constexpr int width=32;
+    auto *item=button({},"theme");
+    item->setFixedSize(32,30);
+    item->setIconSize({14,14});
+    syncThemeButton(item);
+    auto *settings=new QSettings(QSettings::IniFormat,QSettings::UserScope,
+                                 "Orange Encoder","Appearance",item);
+    QObject::connect(item,&QPushButton::clicked,item,[settings]{
+        setDarkMode(!darkMode());
+        settings->setValue("dark",darkMode());
+    });
+    return item;
 #else
+    auto *modes=new Segments(true);
     constexpr int width=38;
-#endif
     modes->setFixedSize(width*2+6,34);
     for(int id=0;id<2;++id){
         auto *item=button({},"theme",id?"moon":"sun");
@@ -246,25 +333,14 @@ QWidget *themeControl(){
         modes->add(item,id);
         item->setChecked(id==int(darkMode()));
     }
-#ifdef Q_OS_WIN
-    // Keep the settings object alive so pressing a theme button doesn't wait
-    // for a synchronous INI flush on the UI thread.
-    auto *settings=new QSettings(QSettings::IniFormat,QSettings::UserScope,
-                                 "Orange Encoder","Appearance",modes);
-    QObject::connect(modes->group,&QButtonGroup::idClicked,modes,[settings](int id){
-        if(bool(id)==darkMode())return;
-        setDarkMode(bool(id));
-        settings->setValue("dark",darkMode());
-    });
-#else
     QObject::connect(modes->group,&QButtonGroup::idClicked,modes,[](int id){
         if(bool(id)==darkMode())return;
         setDarkMode(bool(id));
         QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
             .setValue("dark",darkMode());
     });
-#endif
     return modes;
+#endif
 }
 
 void setDarkMode(bool dark){
@@ -409,6 +485,9 @@ QToolTip {padding:5px;color:@ink;background:@base;border:1px solid @edge;}
 #endif
     for(auto *w:QApplication::allWidgets()){
         auto *b=qobject_cast<QPushButton*>(w);
+#ifdef Q_OS_WIN
+        if(b&&b->objectName()=="theme"){syncThemeButton(b);continue;}
+#endif
         if(b&&b->property("glyph").isValid())setGlyph(b,b->property("glyph").toString());
     }
     for(auto *w:QApplication::topLevelWidgets())w->update();

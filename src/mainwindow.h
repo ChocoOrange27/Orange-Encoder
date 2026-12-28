@@ -4,6 +4,9 @@
 #include "settingspanel.h"
 
 namespace oe {
+#ifdef Q_OS_WIN
+namespace fluent {class VersionRow;}
+#endif
 enum class State { Pending, Running, Done, Failed, Canceled };
 struct Version {
     int id = 0;
@@ -27,6 +30,7 @@ public:
 protected:
 #ifdef Q_OS_WIN
     bool nativeEvent(const QByteArray &type,void *message,qintptr *result) override;
+    void resizeEvent(QResizeEvent *event) override;
 #endif
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -74,7 +78,7 @@ private:
     int serial=0, selected=0, runningId=0, total=0, finished=0, failed=0;
     bool encoding=false, stopping=false, closing=false;
     QQueue<int> queue;
-    SettingsPanel *panel;
+    SettingsPanel *panel=nullptr;
     QScrollArea *scroll;
     QStackedWidget *stage;
     QWidget *rows,*fileTools;
@@ -86,6 +90,12 @@ private:
     QHash<int,QLabel*> messages;
     QHash<int,QPushButton*> actions;
     QHash<int,QComboBox*> formats;
+#ifdef Q_OS_WIN
+    QPushButton *addFolder;
+    QWidget *notification;
+    QHash<int,fluent::VersionRow*> versionRows;
+    bool hasResults=false;
+#endif
 #ifdef Q_OS_MACOS
     QAction *openFilesAction,*openFolderAction;
 #endif

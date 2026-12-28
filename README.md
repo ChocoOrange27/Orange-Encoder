@@ -4,7 +4,9 @@
 
 **Windows v0.7.2** 修复 Windows 11 标题栏按钮的显示和点击问题，改进深浅色切换与 Fluent 面板外观。[查看更新说明](docs/releases/v0.7.2-windows.md)
 
-![Windows v0.7.0 深色队列与输出设置](docs/windows-queue.png)
+**Windows 开发版预览**　每个视频独立成卡，同一视频的多个输出版本放在一起。折叠设置后仍能查看关键参数，转码时可在卡片上跟踪进度。下图展示 `main` 分支的界面，已发布的 v0.7.2 仍使用原布局。[查看设计与实现对照](docs/windows-fluent-ui-implementation.md)
+
+![Windows 开发版的 Fluent 2 队列与输出设置](docs/windows-fluent-preview.png)
 
 ## 已发布的安装包
 
@@ -38,7 +40,7 @@ Windows v0.6.1 和 Mac v0.6.0 起提供软件内更新。两端独立发版，�
 
 ## 界面与外观
 
-### Windows
+### Windows 正式版
 
 ![Windows 版启动界面](docs/welcome.png)
 
@@ -46,7 +48,7 @@ Windows v0.6.1 和 Mac v0.6.0 起提供软件内更新。两端独立发版，�
 
 Windows 11 22H2 及以上启用桌面合成时，窗口顶部保留系统的最小化、最大化和关闭按钮，并在系统支持时使用 Mica 背景。其他环境保留标准标题栏。菜单由 Qt 在应用内绘制 Acrylic 效果。关闭 Windows 透明效果或启用高对比度时，面板使用实色。关闭系统动画可取消深浅色切换时的渐变。文档截图取自应用内部，未包含系统合成的 Mica 和窗口按钮。
 
-[浅色队列](docs/light.png) · [长队列滚动](docs/windows-scroll.png) · [紧凑窗口](docs/windows-compact.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
+[深色队列](docs/windows-queue.png) · [浅色队列](docs/light.png) · [长队列滚动](docs/windows-scroll.png) · [紧凑窗口](docs/windows-compact.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
 
 ### macOS
 

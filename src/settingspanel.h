@@ -24,6 +24,11 @@ private:
     void refresh();
     void commit();
     void trackList();
+#ifdef Q_OS_WIN
+    void paintEvent(QPaintEvent *event) override;
+    void refreshSummaries();
+    bool batchAudioExpanded=false;
+#endif
     Options value;
     std::optional<Media> source;
     bool loading = false;
@@ -33,6 +38,8 @@ private:
     QLabel *estimateTitle,*estimateBefore,*estimateAfter,*estimateChange,*estimateRatio,*estimateRange;
     QWidget *advanced, *tracks, *qualityArea, *modes;
     QPushButton *back, *preview;
+    QPushButton *videoToggle, *audioToggle, *proToggle;
+    QHBoxLayout *head;
     QualitySlider *quality;
     QButtonGroup *mode;
     QScrollArea *scroll;

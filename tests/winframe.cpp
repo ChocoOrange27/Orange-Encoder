@@ -53,8 +53,8 @@ QPushButton *control(QWidget *header,const QString &name){
 #define REQUIRE(expr) do {if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr;return 1;}}while(false)
 int main(int argc,char **argv){
     oe::EncoderApplication app(argc,argv);
-    if(app.platformName()!="windows"||app.arguments().size()!=2){
-        qCritical()<<"usage: orange_winframe_tests -platform windows empty_output_dir";
+    if(app.platformName()!="windows"||app.arguments().size()<2){
+        qCritical()<<"usage: orange_winframe_tests -platform windows empty_output_dir [test clips...]";
         return 2;
     }
     QDir out(app.arguments().at(1));
@@ -75,6 +75,8 @@ int main(int argc,char **argv){
     app.attach(window);
     FrameCounter counter;
     QStringList states{"normal","reactivated","light","maximized","restored","compact"};
+    const auto clips=app.arguments().mid(2);
+    if(!clips.isEmpty())states.insert(2,"queue");
     QScreen *other=nullptr;
     for(auto *screen:app.screens()){
         if(screen!=window.screen()&&!qFuzzyCompare(screen->devicePixelRatio(),window.devicePixelRatioF())){
@@ -88,6 +90,21 @@ int main(int argc,char **argv){
         if(state=="reactivated"){
             SendMessageW(hwnd,WM_NCACTIVATE,FALSE,0);
             SendMessageW(hwnd,WM_NCACTIVATE,TRUE,0);
+        }
+        if(state=="queue"){
+            // Read-only fixture import. Include the native non-client area
+            // when checking tool spacing on the populated window, too.
+            window.addPaths(clips);
+            QElapsedTimer load;load.start();
+            auto *start=control(&window,"开始转码");
+            REQUIRE(start);
+            while(!start->isEnabled()){
+                app.processEvents(QEventLoop::AllEvents,25);
+                QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+                QThread::msleep(10);
+                REQUIRE(load.elapsed()<30000);
+            }
+            REQUIRE(window.findChildren<QFrame*>("card").size()==clips.size());
         }
         if(state=="light"||state=="restored"){
             auto *toggle=control(header,state=="light"?"浅色模式":"深色模式");
@@ -161,7 +178,8 @@ int main(int argc,char **argv){
             REQUIRE(rect.top>=origin.y+qRound(header->height()*window.devicePixelRatioF())
                     ||rect.right-rect.left<(bounds.right-bounds.left)/2);
         }
-        for(const QString &label:QStringList{"深色模式","浅色模式","检查更新","关于"}){
+        REQUIRE(header->findChildren<QPushButton*>("theme").size()==1);
+        for(const QString &label:QStringList{oe::darkMode()?"浅色模式":"深色模式","检查更新","关于"}){
             auto *button=control(header,label);
             REQUIRE(button&&button->isEnabled());
             const auto pos=button->mapTo(&window,button->rect().center());
@@ -181,7 +199,8 @@ int main(int argc,char **argv){
         REQUIRE(window.childAt(point)==button);
         counter.frames=0;
         button->click();
-        REQUIRE(button->isChecked()&&oe::darkMode()==bool(i%2));
+        REQUIRE(oe::darkMode()==bool(i%2));
+        REQUIRE(control(header,oe::darkMode()?"浅色模式":"深色模式")==button);
         QEventLoop step;
         QTimer::singleShot(i==3?250:70,Qt::PreciseTimer,&step,&QEventLoop::quit);
         step.exec();
@@ -192,7 +211,7 @@ int main(int argc,char **argv){
             step.exec();
         }
     }
-    REQUIRE(oe::darkMode()&&control(header,"深色模式")->isChecked());
+    REQUIRE(oe::darkMode()&&control(header,"浅色模式")&&!control(header,"深色模式"));
     if(auto *layer=window.findChild<QWidget*>("themeFade"))REQUIRE(!layer->isVisible());
     window.close();
     qInfo()<<"PASS: native Windows frame, header hit tests, theme and window state changes";

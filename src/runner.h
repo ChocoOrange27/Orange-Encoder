@@ -16,6 +16,11 @@ public:
     void cancel();
     bool busy() const { return active; }
     QString encoder() const { return current; }
+    double speedFactor() const {
+        if(checking||!speed.endsWith('x'))return 0;
+        const double factor=speed.chopped(1).toDouble();
+        return qIsFinite(factor)&&factor>0?factor:0;
+    }
     QString diagnostics() const { return log; }
 signals:
     void progress(int percent, const QString &detail);

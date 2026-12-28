@@ -12,8 +12,8 @@ namespace oe {
 namespace {
 constexpr int presetRole=Qt::UserRole+2;
 #ifdef Q_OS_WIN
-constexpr int shadow=10, padding=4, margin=shadow+padding;
-constexpr int presetHeight=36, optionHeight=32;
+constexpr int shadow=16, padding=4, margin=shadow+padding;
+constexpr int presetHeight=36, optionHeight=32, dividerHeight=7;
 #else
 constexpr int shadow=10, padding=6, margin=shadow+padding;
 constexpr int presetHeight=41, optionHeight=34;
@@ -25,8 +25,8 @@ void presetIcon(QPainter &p,QPointF center,const QString &key,bool field){
     p.save();
     p.translate(center);
 #ifdef Q_OS_WIN
-    const auto color=field?fluent::text():fluent::muted();
-    p.scale(.9,.9);
+    const auto color=field?qApp->palette().color(QPalette::Link):fluent::muted();
+    p.scale(.82,.82);
 #else
     QColor color=tone("#ffb068","#c5510b");
     if(key=="mp4hevc")color=tone("#6fdec3","#058067");
@@ -77,21 +77,27 @@ void presetIcon(QPainter &p,QPointF center,const QString &key,bool field){
 void paintPreset(QPainter &p,QRect r,const QStringList &data,bool selected,bool field){
     const int mid=r.center().y();
 #ifdef Q_OS_WIN
-    presetIcon(p,QPointF(r.left()+10,mid),data.at(3),field);
-    QFont f=p.font();
-    f.setPixelSize(13);f.setWeight(selected?QFont::DemiBold:QFont::Normal);
-    p.setFont(f);p.setPen(fluent::text());
-    const auto name=r.adjusted(28,0,-102,0);
-    p.drawText(name,Qt::AlignVCenter|Qt::AlignLeft,p.fontMetrics().elidedText(data.at(0),Qt::ElideRight,name.width()));
+    presetIcon(p,QPointF(r.left()+20,mid),data.at(3),field||selected);
+    auto f=p.font();
     f.setPixelSize(12);f.setWeight(QFont::Normal);p.setFont(f);
     p.setPen(fluent::muted());
+    auto name=r.adjusted(field?38:36,0,0,0);
     if(field){
-        p.drawText(r,Qt::AlignVCenter|Qt::AlignRight,data.at(1)+" · "+data.at(2));
+        const auto spec=data.at(1)+" · "+data.at(2);
+        const auto label=r.adjusted(0,0,-34,0);
+        p.drawText(label,Qt::AlignVCenter|Qt::AlignRight,spec);
+        name.setRight(label.right()-p.fontMetrics().horizontalAdvance(spec)-10);
     }else{
-        const QRect codec(r.right()-48,r.top(),49,r.height());
-        p.drawText(codec.translated(-49,0),Qt::AlignLeft|Qt::AlignVCenter,data.at(1));
+        const QRect codec(r.right()-80,r.top(),48,r.height());
+        const QRect format(codec.left()-51,r.top(),42,r.height());
+        p.drawText(format,Qt::AlignLeft|Qt::AlignVCenter,data.at(1));
         p.drawText(codec,Qt::AlignLeft|Qt::AlignVCenter,data.at(2));
+        name.setRight(format.left()-10);
     }
+    f.setPixelSize(field?14:13);
+    f.setWeight(field||selected?QFont::DemiBold:QFont::Normal);
+    p.setFont(f);p.setPen(fluent::text());
+    p.drawText(name,Qt::AlignVCenter|Qt::AlignLeft,p.fontMetrics().elidedText(data.at(0),Qt::ElideRight,name.width()));
 #else
     const auto ink=selected?tone("#ffc288","#a13d02"):tone("#f6f7fd","#1e2739");
     const auto secondary=selected?tone("#ffcc9e","#99400a"):tone("#c3cadb","#546078");
@@ -120,33 +126,50 @@ public:
     qreal lift=0;
     QSize sizeHint(const QStyleOptionViewItem &o,const QModelIndex &index) const override {
         if(index.data(presetRole).isValid())return {244,presetHeight};
+#ifdef Q_OS_WIN
+        auto font=o.font;
+        font.setWeight(QFont::DemiBold);
+        return {QFontMetrics(font).horizontalAdvance(index.data().toString())+45,
+                optionHeight+(hasDivider(index)?dividerHeight:0)};
+#else
         return {o.fontMetrics.horizontalAdvance(index.data().toString())+43,optionHeight};
+#endif
     }
     void paint(QPainter *p,const QStyleOptionViewItem &o,const QModelIndex &index) const override {
         p->save();p->setRenderHint(QPainter::Antialiasing);
         if(lift){
+#ifdef Q_OS_WIN
+            p->translate(0,6*lift);
+            p->setOpacity(1-qAbs(lift));
+#else
             p->translate(0,4*lift);
             p->setOpacity(1-.45*qAbs(lift));
+#endif
         }
         const bool checked=index.row()==box->currentIndex();
         const bool active=o.state.testFlag(QStyle::State_Selected);
-        const auto r=o.rect.adjusted(0,1,0,-1);
 #ifdef Q_OS_WIN
+        auto r=o.rect;
+        if(hasDivider(index)){
+            r.adjust(0,0,0,-dividerHeight);
+            p->fillRect(r.x()+6,r.bottom()+1+dividerHeight/2,r.width()-12,1,fluent::line());
+        }
         const auto ink=fluent::text();
         const auto accent=ink;
         if(checked||active){
             const bool contrast=fluent::highContrast();
-            auto tint=contrast?fluent::card():fluent::hover();
-            if(!contrast&&active)tint.setAlpha(qMin(255,tint.alpha()+10));
-            p->setBrush(tint);
+            p->setBrush(contrast?fluent::card():fluent::hover());
             p->setPen(active&&contrast?QPen(ink,2):QPen(Qt::NoPen));
             p->drawRoundedRect(r,4,4);
         }
         if(checked){
             p->setBrush(fluent::accent());p->setPen(Qt::NoPen);
-            p->drawRoundedRect(QRectF(r.x(),r.center().y()-8,3,16),1.5,1.5);
+            p->drawRoundedRect(QRectF(r.x(),r.y()+r.height()/2.-8,3,16),1.5,1.5);
         }
+        const auto presetBounds=r;
+        const auto label=r.adjusted(12,0,-33,0);
 #else
+        const auto r=o.rect.adjusted(0,1,0,-1);
         const auto accent=tone("#ffbd83","#933600");
         const auto ink=checked?accent:tone("#ecf0fa","#242b3b");
         if(checked||active){
@@ -158,16 +181,17 @@ public:
             p->setBrush(tint);p->setPen(Qt::NoPen);
             p->drawRoundedRect(r,12,12);
         }
+        const auto presetBounds=r.adjusted(7,0,-31,0);
+        const auto label=r.adjusted(10,0,-26,0);
 #endif
         const auto data=index.data(presetRole).toStringList();
         if(!index.flags().testFlag(Qt::ItemIsEnabled))p->setOpacity(p->opacity()*.48);
         if(!data.isEmpty()){
-            paintPreset(*p,r.adjusted(7,0,-31,0),data,checked,false);
+            paintPreset(*p,presetBounds,data,checked,false);
         }else{
             p->setPen(ink);
             auto font=o.font;
             font.setWeight(checked?QFont::DemiBold:QFont::Normal);p->setFont(font);
-            const auto label=r.adjusted(10,0,-26,0);
             p->drawText(label,Qt::AlignVCenter|Qt::AlignLeft,
                 p->fontMetrics().elidedText(index.data().toString(),Qt::ElideRight,label.width()));
         }
@@ -180,52 +204,90 @@ public:
     }
 private:
     QComboBox *box;
+#ifdef Q_OS_WIN
+    // Keep "跟随整批" at index zero. A separator item would shift every
+    // preset index used by the queue and break keyboard selection.
+    bool hasDivider(const QModelIndex &index) const {
+        return index.row()==0&&box->objectName()=="inline"&&box->count()>1;
+    }
+#endif
 };
 
 #ifdef Q_OS_WIN
+// Diffuse and boost local colour on a coarse grid. The final interpolation
+// happens on the popup's painter at its actual monitor scale.
+QImage frostedBackdrop(const QImage &source){
+    const auto cells=(source.size()/20).expandedTo(QSize(2,2));
+    const auto samples=source.scaled(cells,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+    QImage result(cells,QImage::Format_RGB32);
+    for(int y=0;y<cells.height();++y){
+        auto *row=reinterpret_cast<QRgb*>(result.scanLine(y));
+        for(int x=0;x<cells.width();++x){
+            int red=0,green=0,blue=0;
+            for(int j=-1;j<=1;++j){
+                for(int i=-1;i<=1;++i){
+                    const auto sample=samples.pixel(qBound(0,x+i,cells.width()-1),qBound(0,y+j,cells.height()-1));
+                    const int weight=(i?1:2)*(j?1:2);
+                    red+=qRed(sample)*weight;green+=qGreen(sample)*weight;blue+=qBlue(sample)*weight;
+                }
+            }
+            const auto luma=.2126*red+.7152*green+.0722*blue;
+            const auto channel=[luma](int c){return qBound(0,qRound((luma+1.9*(c-luma))*1.05/16.),255);};
+            row[x]=qRgb(channel(red),channel(green),channel(blue));
+        }
+    }
+    return result;
+}
+
 // The layered Qt popup must keep its transparent shadow margins. Build the
 // in-app acrylic inside that surface once on opening, in logical pixels.
 void paintAcrylic(QPainter &p,const QRect &edge,const QImage &behind){
     constexpr int radius=8;
-    if(!fluent::highContrast()){
-        for(int i=shadow-3;i>0;--i){
-            p.setBrush(QColor(0,0,0,12-i));
-            p.drawRoundedRect(edge.adjusted(-i,2-i,i,2+i),radius+i,radius+i);
+    const bool dark=darkMode(),contrast=fluent::highContrast();
+    if(!contrast){
+        for(int i=shadow-4;i>0;--i){
+            const int alpha=(dark?3:1)*(shadow-3-i);
+            p.setBrush(dark?QColor(0,0,0,alpha):QColor(15,23,42,alpha));
+            p.drawRoundedRect(edge.adjusted(-i,4-i,i,4+i),radius+i,radius+i);
         }
     }
+    const auto bounds=QRectF(edge).adjusted(.5,.5,-.5,-.5);
     QPainterPath panel;
-    panel.addRoundedRect(QRectF(edge),radius,radius);
-    auto tint=fluent::card();
+    panel.addRoundedRect(bounds,radius,radius);
     if(!behind.isNull()){
-        const auto reduced=(behind.size()/14).expandedTo(QSize(2,2));
-        const auto blur=behind.scaled(reduced,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
         p.save();
         p.setClipPath(panel);
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        p.drawImage(edge.adjusted(-12,-12,12,12),blur);
-        tint.setAlpha(darkMode()?193:209);
-        p.fillPath(panel,tint);
+        p.drawImage(edge.adjusted(-12,-12,12,12),frostedBackdrop(behind));
+        p.fillRect(edge,dark?QColor(36,36,40,143):QColor(250,251,254,148));
+        QLinearGradient sheen(bounds.topLeft(),bounds.bottomLeft());
+        sheen.setColorAt(0,QColor(255,255,255,dark?23:122));
+        sheen.setColorAt(dark?.48:.55,QColor(255,255,255,dark?5:36));
+        sheen.setColorAt(1,dark?QColor(0,0,0,10):QColor(240,244,250,15));
+        p.fillRect(edge,sheen);
         // A constant fine grain avoids shimmer while navigating menu rows.
         static const QImage grain=[]{
             QImage tile(64,64,QImage::Format_ARGB32_Premultiplied);
             QRandomGenerator rng(1234);
             for(int y=0;y<tile.height();++y)
                 for(int x=0;x<tile.width();++x){
-                    const int shade=rng.bounded(-4,5);
-                    const int white=qMax(0,shade);
-                    tile.setPixel(x,y,qRgba(white,white,white,qAbs(shade)));
+                    const int shade=(rng.bounded(256)+rng.bounded(256))/2;
+                    tile.setPixel(x,y,qRgb(shade,shade,shade));
                 }
             return tile;
         }();
-        p.fillPath(panel,QBrush(grain));
+        p.setOpacity(dark?.05:.035);
+        p.fillRect(edge,QBrush(grain));
         p.restore();
     }else{
-        tint.setAlpha(255);
-        p.fillPath(panel,tint);
+        p.fillPath(panel,fluent::card());
     }
-    p.setPen(QPen(fluent::highContrast()?fluent::text():fluent::line(),1));
-    p.setBrush(Qt::NoBrush);
-    p.drawPath(panel);
+    const auto rim=contrast?fluent::text():dark?QColor(255,255,255,41):QColor(0,0,0,26);
+    p.strokePath(panel,QPen(rim,1));
+    if(!behind.isNull()){
+        p.setPen(QPen(QColor(255,255,255,dark?46:224),1));
+        p.drawLine(bounds.topLeft()+QPointF(radius,1),bounds.topRight()+QPointF(-radius,1));
+    }
 }
 #endif
 
@@ -285,9 +347,17 @@ class Choice final : public QComboBox {
         if(surface.isNull())return;
         // Grow away from the trigger. Only the paint transform changes, so
         // mouse hit testing and keyboard selection work from the first frame.
-        const qreal lift=options->lift, inset=4*qAbs(lift);
+        const qreal lift=options->lift;
         QRectF area(popup->rect());
+#ifdef Q_OS_WIN
+        const qreal inset=.0075*qAbs(lift);
+        area.adjust(area.width()*inset,area.height()*inset,-area.width()*inset,-area.height()*inset);
+        area.translate(0,6*lift);
+        p.setOpacity(1-qAbs(lift));
+#else
+        const qreal inset=4*qAbs(lift);
         area.adjust(inset,lift>0?2*inset:0,-inset,lift<0?-2*inset:0);
+#endif
         p.setRenderHint(QPainter::SmoothPixmapTransform);
         p.drawPixmap(area,surface,surface.rect());
     }
@@ -298,6 +368,31 @@ class Choice final : public QComboBox {
         // A hidden or virtual test window may exceed the offscreen display.
         if(window()->testAttribute(Qt::WA_DontShowOnScreen)||qApp->platformName()=="offscreen")
             screenRect=QRect(window()->mapToGlobal(QPoint()),window()->size());
+#ifdef Q_OS_WIN
+        const bool presets=itemData(0,presetRole).isValid();
+        int content=0;
+        for(int i=0;i<qMin(count(),maxVisibleItems());++i)content+=view()->sizeHintForRow(i);
+        const int panel=presets?content+2*padding:qMin(272,content+2*padding);
+        // Flip near the end of the inspector even on a tall monitor. Keep
+        // the full screen as a fallback for controls on short dialogs.
+        constexpr int gap=4;
+        const auto trigger=QRect(anchor,size());
+        const auto owner=QRect(window()->mapToGlobal(QPoint()),window()->size()).intersected(screenRect);
+        const auto room=[&](const QRect &r){
+            return qMax(trigger.top()-r.top(),r.bottom()-trigger.bottom())-gap;
+        };
+        if(room(owner)>=panel+shadow&&owner.width()>=width()+2*shadow)screenRect=owner;
+        const bool up=trigger.bottom()+gap+panel+shadow>screenRect.bottom()
+                      &&trigger.top()-screenRect.top()>screenRect.bottom()-trigger.bottom();
+        const int h=qMin(panel+2*shadow,qMax(2*margin+optionHeight,room(screenRect)+shadow));
+        const int bar=h<content+2*margin?view()->verticalScrollBar()->sizeHint().width():0;
+        const int triggerWidth=qMax(width(),objectName()=="inline"?154:132);
+        const int w=qMin(screenRect.width(),qMax(triggerWidth+2*shadow,view()->sizeHintForColumn(0)+2*margin+bar));
+        const int x=qBound(screenRect.left(),anchor.x()-shadow,screenRect.right()+1-w);
+        const int y=up?trigger.top()-gap+shadow-h:trigger.bottom()+1+gap-shadow;
+        popup->setGeometry(x,qBound(screenRect.top(),y,screenRect.bottom()+1-h),w,h);
+        view()->scrollTo(view()->currentIndex(),QAbstractItemView::EnsureVisible);
+#else
         const int above=anchor.y()-screenRect.top();
         const int below=screenRect.bottom()+1-anchor.y()-height();
         const int desired=qMin(count(),maxVisibleItems())*view()->sizeHintForRow(0)+2*margin;
@@ -306,6 +401,7 @@ class Choice final : public QComboBox {
         const int w=qMin(screenRect.width(),qMax(width()+shadow*2,view()->sizeHintForColumn(0)+2*margin+9));
         const int x=qBound(screenRect.left(),anchor.x()-shadow,screenRect.right()+1-w);
         popup->setGeometry(x,up?anchor.y()-h+4:anchor.y()+height()-4,w,h);
+#endif
         surface=menuSurface(window(),popup);
         if(!reduceGlassMotion()&&style()->styleHint(QStyle::SH_Widget_Animate)){
             options->lift=up?1.:-1.;
@@ -315,8 +411,15 @@ class Choice final : public QComboBox {
     }
 public:
     Choice(){
+#ifdef Q_OS_WIN
+        QEasingCurve curve(QEasingCurve::BezierSpline);
+        curve.addCubicBezierSegment({.1,.9},{.2,1.},{1.,1.});
+        opening.setDuration(180);
+        opening.setEasingCurve(curve);
+#else
         opening.setDuration(140);
         opening.setEasingCurve(QEasingCurve::OutCubic);
+#endif
         opening.setEndValue(0.);
         connect(&opening,&QVariantAnimation::valueChanged,this,[this](const QVariant &amount){
             options->lift=amount.toReal();
@@ -348,6 +451,10 @@ protected:
         list->setAutoFillBackground(false);
         list->viewport()->setAutoFillBackground(false);
         list->setMouseTracking(true);
+#ifdef Q_OS_WIN
+        if(auto *items=qobject_cast<QListView*>(list))items->setUniformItemSizes(false);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+#endif
         list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         list->viewport()->setCursor(Qt::PointingHandCursor);
@@ -373,20 +480,43 @@ protected:
     }
     void paintEvent(QPaintEvent *event) override {
         const auto data=currentData(presetRole).toStringList();
+#ifndef Q_OS_WIN
         if(data.isEmpty())QComboBox::paintEvent(event);
+#else
+        Q_UNUSED(event);
+#endif
         QStylePainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const bool opened=popup&&popup->isVisible();
+#ifdef Q_OS_WIN
+        QStyleOptionComboBox opt;initStyleOption(&opt);
+        p.drawComplexControl(QStyle::CC_ComboBox,opt);
+        if(!isEnabled())p.setOpacity(.5);
+        if(!data.isEmpty())paintPreset(p,rect(),data,false,true);
+        else{
+            const bool compact=objectName()=="inline";
+            auto label=rect().adjusted(compact?8:11,0,compact?-26:-29,0);
+            auto caption=compact?opt.currentText.simplified():opt.currentText;
+            // Custom plans such as "WebM / 直接复制" are longer than the
+            // seven built-in presets. Fit them in the same 126px trigger.
+            if(compact&&p.fontMetrics().horizontalAdvance(caption)>label.width()){
+                auto font=p.font();
+                font.setPixelSize(12);
+                p.setFont(font);
+                label.adjust(-2,0,3,0);
+                if(p.fontMetrics().horizontalAdvance(caption)>label.width())caption.replace(" / ","/");
+            }
+            p.setPen(fluent::text());
+            p.drawText(label,Qt::AlignVCenter|Qt::AlignLeft,
+                       p.fontMetrics().elidedText(caption,Qt::ElideRight,label.width()));
+        }
+        p.setPen(QPen(opened?fluent::text():fluent::muted(),1.3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+#else
         if(!data.isEmpty()){
             QStyleOptionComboBox opt;initStyleOption(&opt);
             p.drawComplexControl(QStyle::CC_ComboBox,opt);
+            paintPreset(p,rect().adjusted(16,0,-37,0),data,false,true);
         }
-#ifdef Q_OS_WIN
-        if(!isEnabled())p.setOpacity(.5);
-        if(!data.isEmpty())paintPreset(p,rect().adjusted(10,0,-35,0),data,false,true);
-        p.setPen(QPen(opened?fluent::text():fluent::muted(),1.3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-#else
-        if(!data.isEmpty())paintPreset(p,rect().adjusted(16,0,-37,0),data,false,true);
         p.setPen(QPen(opened?palette().color(QPalette::Highlight):palette().color(QPalette::PlaceholderText),
                       1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
 #endif

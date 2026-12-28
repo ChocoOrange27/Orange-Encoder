@@ -70,7 +70,7 @@ public:
         font.setPixelSize(qMax(1,qMin(r.width(),r.height())));
         p->setFont(font);
         p->setPen(mode==QIcon::Disabled?qApp->palette().color(QPalette::Disabled,QPalette::ButtonText)
-                  :state==QIcon::On?text():tint);
+                  :state==QIcon::On?qApp->palette().color(QPalette::Link):tint);
         const auto iconRect=r.adjusted(0,0,-qMax(0,r.width()-r.height()),0);
         p->drawText(iconRect,Qt::AlignCenter,QString(code));
         p->restore();
@@ -85,7 +85,7 @@ QColor disabledText(){
         const auto c=GetSysColor(COLOR_GRAYTEXT);
         return QColor(GetRValue(c),GetGValue(c),GetBValue(c));
     }
-    return QColor(darkMode()?"#a4afbf":"#697485");
+    return QColor(darkMode()?"#797979":"#9c9c9c");
 }
 }
 
@@ -93,10 +93,10 @@ QIcon glyph(const QString &name,const QColor &tint){
     // Installed Windows 11 font, never bundled. Fall back to our vector art on
     // other systems or when the installed font lacks this particular glyph.
     static const QHash<QString,char16_t> codes={
-        {"sun",0xe706},{"moon",0xe708},{"video",0xe714},{"audio",0xed1f},
+        {"sun",0xe706},{"moon",0xe708},{"video",0xe714},
         {"plus",0xe710},{"close",0xe711},{"back",0xe72b},{"sliders",0xe9e9},
-        {"folder",0xe838},{"play",0xe768},{"stop",0xe71a},{"info",0xe946},
-        {"update",0xe895},{"trash",0xe74d},{"film",0xe8b2},{"compare",0xe89a}
+        {"folder",0xe838},{"info",0xe946},
+        {"update",0xe895},{"trash",0xe74d},{"film",0xe8b2}
     };
     static const bool installed=QFontDatabase::families().contains("Segoe Fluent Icons");
     if(!installed||!codes.contains(name))return {};
@@ -113,13 +113,16 @@ void installControls(QApplication &app){
     font.setFamilies({"Segoe UI Variable Text","Segoe UI Variable","Segoe UI","Microsoft YaHei UI"});
     font.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias|QFont::NoSubpixelAntialias));
     font.setPixelSize(13);
+#if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
+    font.setFeature("tnum",1);
+#endif
     app.setFont(font);
 }
 
 void applyStyle(QApplication &app){
     const bool contrast=highContrast(),dark=darkMode(),solid=reduceTransparency();
     const QColor ink=text();
-    const auto link=contrast?ink:QColor(dark?"#ffb369":"#a44104");
+    const auto link=contrast?ink:QColor(dark?"#ffb16b":"#b24400");
     const auto dim=disabledText();
     QPalette palette;
     palette.setColor(QPalette::Window,base());
@@ -145,42 +148,47 @@ QMainWindow,QFrame#header,QFrame#panel,QFrame#queue,QFrame#footer,QFrame#stack,Q
 QStackedWidget,QScrollArea,QScrollArea > QWidget > QWidget,QWidget#panelBody {
     background:transparent;border:none;
 }
-QDialog,QMessageBox {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 @card,stop:1 @base);}
-QFrame#updateActions {background:@base;border:none;border-top:1px solid @line;}
+QDialog,QMessageBox {background:@card;}
 QFrame#rule {background:@line;border:none;}
-QFrame#version {border:1px solid transparent;background:transparent;border-radius:7px;}
-QFrame#version:hover {background:@row;}
-QFrame#version[selected="true"] {background:@selected;border-color:@edge;}
+QFrame#version {background:transparent;border:none;}
 QFrame#drop {background:transparent;border:2px solid transparent;border-radius:8px;}
-QFrame#drop[dragging="true"] {background:@selected;border:2px dashed @accent;}
-QFrame#estimate {background:@estimate;border:1px solid @edge;border-radius:8px;}
-QFrame#expander {background:@estimate;border:1px solid @edge;border-radius:8px;}
-QFrame#appearance {background:@row;border:1px solid @edge;border-radius:9px;}
+QFrame#drop[dragging="true"] {border:2px dashed @accent;}
+QFrame#estimate,QFrame#expander {background:@estimate;border:1px solid @edge;border-top-color:@rim;border-radius:8px;}
+QFrame#expander {border-radius:6px;}
+QFrame#expanderBody {background:@secondaryCard;border:0;border-top:1px solid @line;border-bottom-left-radius:5px;border-bottom-right-radius:5px;}
+QFrame#infoBar {background:@successBg;border:1px solid @successEdge;border-radius:6px;}
+QFrame#infoBar[warning="true"] {background:@dangerBg;border-color:@dangerEdge;}
 QLabel {background:transparent;border:none;color:@ink;}
 QLabel#brand {font-size:13px;font-weight:500;}
-QLabel#hero {font-size:25px;font-weight:600;}
-QLabel#heading {font-size:17px;font-weight:600;}
+QLabel#hero {font-size:22px;font-weight:600;}
+QLabel#heading {font-size:18px;font-weight:600;}
+QFrame#panel QLabel#heading {font-size:16px;}
 QLabel#name,QLabel#previewEstimate {font-size:14px;font-weight:600;}
-QLabel#estimateAfter {font-size:19px;font-weight:600;}
+QLabel#plan {font-size:13px;font-weight:600;}
+QLabel#estimateAfter {font-size:20px;font-weight:600;}
+QLabel#estimateBefore {font-size:13px;color:@tertiary;}
+QLabel#estimateRange,QLabel#tiny {font-size:12px;color:@tertiary;}
+QLabel#qualityStop {font-size:13px;font-weight:600;color:@link;}
 QLabel#estimateChange {font-size:12px;font-weight:600;color:@muted;}
 QLabel#estimateChange[tone="saving"],QLabel#ok {color:@green;}
 QLabel#estimateChange[tone="growing"],QLabel#accent {color:@link;}
 QLabel#err {color:@red;}
 QLabel#ok,QLabel#err,QLabel#accent {font-size:12px;}
-QLabel#estimateRatio,QLabel#muted,QLabel#caption,QLabel#estimateTitle,QLabel#tiny {font-size:12px;color:@muted;}
-QLabel#help {font-size:14px;color:@ink;}
-QLabel#poster {background:@estimate;border-radius:5px;}
-QLabel#count {background:@estimate;color:@ink;font-size:12px;padding:1px 7px;border-radius:8px;}
+QLabel#estimateRatio,QLabel#muted,QLabel#caption,QLabel#estimateTitle {font-size:12px;color:@muted;}
+QFrame#infoBar QLabel {color:@ink;font-size:13px;}
+QLabel#help {font-size:14px;color:@muted;}
+QLabel#poster {background:@estimate;border-radius:6px;}
+QLabel#count {background:@estimate;color:@muted;border:1px solid @edge;font-size:12px;font-weight:600;padding:0 7px;border-radius:10px;}
 QLabel#badge {font-size:13px;color:@muted;font-weight:500;}
 
 QPushButton,QComboBox,QSpinBox,QDoubleSpinBox {
     border:1px solid @edge;border-top-color:@top;border-bottom-color:@bottom;border-radius:6px;
     background:@surface;color:@ink;min-height:20px;padding:5px 12px;
 }
-QPushButton:hover,QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover {background:@hover;border-color:@highlight;}
-QPushButton:pressed,QComboBox:on {background:@pressed;border-color:@line;}
-QPushButton#primary,QPushButton#secondary {padding:7px 20px;border-radius:7px;}
-QPushButton#primary {font-weight:600;background:@accent;color:@on;border-color:@outline;border-top-color:@glint;}
+QPushButton:hover,QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover {background:@hover;}
+QPushButton:pressed,QComboBox:on {background:@pressed;}
+QPushButton#primary,QPushButton#secondary {padding:7px 18px;font-size:14px;}
+QPushButton#primary {font-weight:600;background:@accent;color:@on;border-color:@outline;border-top-color:@glint;border-bottom-color:@shadow;}
 QPushButton#primary:hover {background:@hot;}
 QPushButton#primary:pressed {background:@down;}
 QDialog QPushButton#primary {padding:5px 15px;}
@@ -188,39 +196,49 @@ QPushButton#ghost,QPushButton#link,QPushButton#small,QPushButton#tool,
 QPushButton#segment,QPushButton#theme,QPushButton#section,QPushButton#step {
     border:1px solid transparent;background:transparent;padding:4px 7px;
 }
-QFrame#header QPushButton {font-size:12px;}
-QPushButton#small,QPushButton#tool {padding:4px;color:@muted;font-size:12px;}
-QPushButton#tool {min-width:18px;max-width:18px;}
-QPushButton#link {font-size:12px;color:@link;}
+QPushButton#ghost,QPushButton#theme {color:@muted;border-radius:4px;}
+QFrame#header QPushButton {font-size:12px;padding:4px 9px;border-radius:4px;}
+QFrame#header QPushButton#theme,QFrame#header QPushButton[glyph="info"] {
+    padding:0;min-height:28px;min-width:30px;border-radius:4px;
+}
+QFrame#infoBar QPushButton {padding:0;min-height:22px;min-width:22px;border-radius:4px;}
+QPushButton#addFolder {padding:0;min-height:30px;min-width:30px;border-radius:4px;}
+QPushButton#small,QPushButton#tool {padding:3px 7px;color:@muted;font-size:12px;border-radius:4px;}
+QPushButton#tool {padding:0;min-width:30px;max-width:30px;min-height:30px;}
+QPushButton#link {font-size:12px;color:@link;border-radius:4px;padding:3px 7px;}
+QPushButton#cancelItem {font-size:12px;padding:3px 9px;border-radius:4px;}
 QPushButton#section {text-align:left;min-height:28px;padding:5px 10px;}
 QPushButton#section:checked {background:@row;font-weight:600;}
 QPushButton#step {padding:0;min-height:0;font-size:15px;border-radius:4px;}
 QPushButton#theme {padding:0;min-height:0;}
-QPushButton#segment {padding:5px 1px;color:@muted;}
+QPushButton#segment {padding:4px 1px;color:@muted;border-radius:4px;}
 QPushButton#segment:checked,QPushButton#theme:checked {font-weight:600;color:@ink;}
 QPushButton#ghost:hover,QPushButton#link:hover,QPushButton#small:hover,QPushButton#tool:hover,
 QPushButton#segment:hover,QPushButton#theme:hover,QPushButton#section:hover,QPushButton#step:hover {
     background:@row;color:@ink;
 }
-QPushButton#tool:checked {background:@selected;}
+QPushButton#segment:checked:hover {background:transparent;}
+QPushButton#tool:checked,QPushButton#link:hover {background:@selected;color:@link;}
+QPushButton#tool[glyph="close"]:hover,QPushButton#small[glyph="close"]:hover {background:@dangerBg;color:@red;}
 QPushButton#ghost:pressed,QPushButton#link:pressed,QPushButton#small:pressed,QPushButton#tool:pressed,
 QPushButton#segment:pressed,QPushButton#theme:pressed,QPushButton#section:pressed,QPushButton#step:pressed {
     background:@pressed;
 }
 QPushButton:disabled,QPushButton#primary:disabled,QPushButton#secondary:disabled {
-    background:@estimate;border-color:@line;color:@disabled;
+    background:@inactive;border-color:@line;color:@disabled;
 }
 QPushButton#ghost:disabled,QPushButton#small:disabled,QPushButton#tool:disabled,QPushButton#link:disabled,
 QPushButton#section:disabled,QPushButton#step:disabled,QPushButton#segment:disabled {
     background:transparent;color:@disabled;
 }
 QComboBox,QSpinBox,QDoubleSpinBox {padding:5px 8px;}
-QSpinBox,QDoubleSpinBox {border-bottom-color:@underline;selection-color:@on;selection-background-color:@accent;}
+QSpinBox,QDoubleSpinBox {background:@input;border-bottom-color:@underline;selection-color:@on;selection-background-color:@accent;}
 QSpinBox:focus,QDoubleSpinBox:focus {background:@editing;border-bottom:2px solid @accent;padding-bottom:4px;}
-QComboBox {combobox-popup:0;}
-QComboBox#preset {min-height:25px;padding-left:12px;}
-QComboBox#inline {background:transparent;border:1px solid transparent;padding:2px 4px;}
-QComboBox#inline:hover,QComboBox#inline:on {background:@surface;border-color:@edge;}
+QComboBox {combobox-popup:0;padding:5px 9px;}
+QComboBox#preset {min-height:32px;padding-left:12px;}
+QComboBox#inline {background:transparent;border:1px solid transparent;padding:3px 7px;font-weight:600;border-radius:4px;}
+QComboBox#inline:hover {background:@surface;border-color:@edge;border-top-color:@top;border-bottom-color:@bottom;}
+QComboBox:on,QComboBox#inline:on {background:@editing;border-color:@accent;}
 QComboBox::drop-down {border:none;width:21px;}
 QComboBox::down-arrow {image:none;width:0;height:0;}
 QComboBox QAbstractItemView {background:transparent;border:0;outline:0;padding:0;}
@@ -233,13 +251,14 @@ QPushButton#section:focus,QPushButton#step:focus,QComboBox:focus,QComboBox#inlin
     border-color:@focus;
 }
 QPushButton#primary:focus {border-color:@ink;}
-QScrollBar:vertical {background:transparent;width:8px;margin:2px 2px 3px 1px;}
-QScrollBar::handle:vertical {background:@scroll;min-height:24px;border-radius:2px;}
-QScrollBar::handle:vertical:hover {background:@muted;}
+QScrollBar:vertical {background:transparent;width:7px;margin:2px;}
+QScrollBar::handle:vertical {background:@scroll;min-height:24px;border-radius:1px;}
+QScrollBar::handle:vertical:hover {background:@strongScroll;}
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;}
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}
 QProgressBar {background:@track;border:0;border-radius:2px;text-align:center;}
 QProgressBar::chunk {background:@accent;border-radius:2px;}
+QProgressBar#queueProgress,QProgressBar#queueProgress::chunk {border-radius:0;}
 QToolTip {padding:5px 8px;color:@ink;background:@card;border:1px solid @edge;border-radius:4px;}
 )";
     // Serialize alpha explicitly. QColor::name() would turn translucent strokes opaque.
@@ -247,40 +266,42 @@ QToolTip {padding:5px 8px;color:@ink;background:@card;border:1px solid @edge;bor
         return QString("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alpha());
     };
     const auto put=[&](const char *key,const QColor &c){sheet.replace(key,rgba(c));};
-    // The canvas already diffuses the artwork. A light wash lets each field
-    // inherit that local colour without capturing or blurring it a second time.
-    const auto surface=[&](const char *key,int top,int bottom,const QColor &opaque){
-        if(solid){put(key,opaque);return;}
-        const auto wash=[dark](int a){return dark?QColor(241,247,255,a):QColor(255,255,255,a);};
-        sheet.replace(key,QString("qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 %1,stop:1 %2)")
-                          .arg(rgba(wash(top)),rgba(wash(bottom))));
+    auto neutral=[&](int night,int day){
+        return contrast?ink:dark?QColor(255,255,255,night):QColor(0,0,0,day);
     };
-    surface("@surface",dark?24:196,dark?15:143,control());
-    surface("@hover",dark?35:232,dark?25:192,
-            contrast?control():dark?control().lighter(114):control().darker(103));
+    auto status=[&](QColor color,int alpha){
+        if(contrast)return ink;
+        color.setAlpha(alpha);return color;
+    };
+    put("@surface",solid?control():QColor(255,255,255,dark?15:199));
+    put("@hover",solid?(contrast?control():dark?control().lighter(114):control().darker(103)):
+        dark?QColor(255,255,255,21):QColor(249,249,249,235));
     put("@base",base());put("@card",card());put("@line",line());
     put("@ink",ink);put("@muted",muted());put("@disabled",dim);put("@link",link);
+    put("@tertiary",contrast?ink:QColor(dark?"#a0a0a0":"#737373"));
     put("@accent",accent());put("@on",onAccent());
     put("@focus",contrast?ink:link);
-    put("@editing",solid?control():dark?QColor(15,23,35,148):QColor(255,255,255,221));
-    put("@green",contrast?ink:QColor(dark?"#79e4bb":"#097858"));
-    put("@red",contrast?ink:QColor(dark?"#ff999d":"#b01c22"));
-    put("@edge",contrast?ink:dark?QColor(242,248,255,24):QColor(31,55,81,29));
-    put("@top",contrast?ink:dark?QColor(255,255,255,40):QColor(31,55,81,19));
-    put("@bottom",contrast?ink:dark?QColor(2,8,17,63):QColor(31,55,81,48));
-    put("@highlight",contrast?ink:dark?QColor(242,248,255,43):QColor(31,55,81,45));
-    put("@underline",contrast?ink:dark?QColor(225,236,255,122):QColor(31,55,81,128));
-    put("@track",contrast?ink:dark?QColor(225,236,255,47):QColor(31,55,81,38));
+    put("@input",solid?control():dark?QColor(20,20,20,143):QColor(255,255,255,217));
+    put("@editing",solid?control():dark?QColor(26,26,26,224):QColor(Qt::white));
+    put("@green",success());put("@red",danger());
+    put("@successBg",contrast?base():dark?status(success(),31):QColor("#dff6dd"));
+    put("@successEdge",status(success(),dark?61:56));
+    put("@dangerBg",contrast?base():dark?status(danger(),31):QColor("#fde7e9"));
+    put("@dangerEdge",status(danger(),dark?64:56));
+    put("@edge",neutral(18,19));put("@rim",neutral(24,17));
+    put("@top",neutral(29,17));put("@bottom",neutral(18,45));
+    put("@underline",neutral(107,107));put("@track",neutral(61,51));
     put("@outline",contrast?ink:QColor(Qt::transparent));
-    put("@glint",contrast?ink:QColor(255,255,255,dark?65:40));
-    put("@estimate",solid?control():dark?QColor(236,245,255,15):QColor(255,255,255,113));
-    put("@row",solid?control():dark?QColor(236,245,255,16):QColor(31,55,81,12));
-    put("@pressed",solid?card():dark?QColor(236,245,255,11):QColor(31,55,81,21));
-    QColor tint=accent();
-    tint.setAlpha(contrast?0:27);put("@selected",tint);
-    tint=muted();tint.setAlpha(contrast?255:140);put("@scroll",tint);
-    put("@hot",contrast?accent():accent().lighter(106));
-    put("@down",contrast?accent():accent().darker(107));
+    put("@glint",contrast?ink:QColor(255,255,255,dark?66:36));
+    put("@shadow",contrast?ink:QColor(0,0,0,dark?71:87));
+    put("@estimate",cardFill());put("@secondaryCard",secondaryFill());
+    put("@inactive",solid?control():dark?QColor(255,255,255,11):QColor(249,249,249,115));
+    put("@row",solid?control():hover());
+    put("@pressed",solid?card():dark?QColor(255,255,255,8):QColor(242,242,242,184));
+    put("@selected",selection());
+    put("@scroll",neutral(61,51));put("@strongScroll",neutral(107,97));
+    put("@hot",contrast?accent():QColor(dark?"#ffaa60":"#b44702"));
+    put("@down",contrast?accent():QColor(dark?"#e68634":"#9b3c02"));
     app.setStyleSheet(sheet);
 }
 } // namespace oe::fluent
