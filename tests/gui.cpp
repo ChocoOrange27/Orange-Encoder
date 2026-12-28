@@ -6,14 +6,19 @@
 #include <QSslSocket>
 #include <functional>
 #ifdef Q_OS_WIN
+#include "fluent.h"
+#include "glass.h"
 #include <qt_windows.h>
+#include <dwmapi.h>
 #endif
 
 #ifdef Q_OS_MACOS
 bool checkMacGlass(QWidget *window,bool dark);
 #endif
 
+#ifndef Q_OS_WIN
 bool checkOptics();
+#endif
 #define REQUIRE(expr) do {if(!(expr)){qCritical()<<"Failed at line"<<__LINE__<<#expr; cap("failure");return 1;}}while(false)
 int main(int argc,char **argv) {
 #ifdef Q_OS_MACOS
@@ -223,10 +228,36 @@ int main(int argc,char **argv) {
         prefs.setValue("automatic",false);
     }
 #endif
+#ifndef Q_OS_WIN
     REQUIRE(checkOptics());
+#endif
 #ifdef Q_OS_WIN
+    auto *queue=window.findChild<QWidget*>("queue");
+    auto *footer=window.findChild<QWidget*>("footer");
+    REQUIRE(queue&&footer);
+    REQUIRE(queue->y()==runner->y()&&queue->height()==runner->size().height());
+    REQUIRE(footer->width()==window.width()&&footer->geometry().bottom()==window.rect().bottom());
+    const auto page=QRect(queue->mapTo(&window,QPoint()),queue->size());
+    const auto welcome=window.grab(page).toImage();
+    REQUIRE(!welcome.isNull());
+    const auto cardColour=oe::fluent::card();
+    REQUIRE(oe::fluent::text().lightness()>cardColour.lightness()||oe::fluent::highContrast());
+    if(app.platformName()=="windows"){
+        auto hwnd=reinterpret_cast<HWND>(window.winId());
+        int type=0;
+        const auto hr=DwmGetWindowAttribute(hwnd,38,&type,sizeof(type));
+        qInfo()<<"Windows backdrop"<<hr<<type<<"alpha"<<window.windowHandle()->format().hasAlpha()
+               <<"reduced transparency"<<oe::reduceTransparency();
+        REQUIRE(!(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_LAYERED));
+#if QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+        if(SUCCEEDED(hr)&&QOperatingSystemVersion::current().microVersion()>=22621
+                &&!oe::reduceTransparency())REQUIRE(type==2);
+#endif
+    }
     auto *folder=button("添加文件夹");
     REQUIRE(folder);
+    const auto icon=folder->icon().pixmap(QSize(16,16),1.5).toImage();
+    REQUIRE(!icon.isNull()&&icon.hasAlphaChannel()&&qAlpha(icon.pixel(0,0))==0);
     const auto idleButton=folder->grab().toImage();
     const QPointF inside=folder->rect().center(),outside(-5,-5);
     QMouseEvent press(QEvent::MouseButtonPress,inside,folder->mapToGlobal(inside),
@@ -252,7 +283,11 @@ int main(int argc,char **argv) {
     wait([]{return false;},300);
 #endif
     idle();cap("empty-light");
+#ifdef Q_OS_WIN
+    REQUIRE(oe::fluent::highContrast()||oe::fluent::card().lightness()>cardColour.lightness());
+#else
     REQUIRE(checkOptics());
+#endif
 #ifdef Q_OS_MACOS
     REQUIRE(checkMacGlass(&window,false));
 #endif
@@ -285,6 +320,11 @@ int main(int argc,char **argv) {
     REQUIRE(!preset->view()->isVisible()&&preset->currentIndex()==0);
     REQUIRE(oe::darkMode()&&button("深色模式")->isChecked());
     REQUIRE(button("深色模式")->parentWidget()->width()<100);
+#ifdef Q_OS_WIN
+    window.resize(910,480);cap("short");
+    REQUIRE(window.size()==QSize(910,480));
+    REQUIRE(!button("选择视频")->visibleRegion().isEmpty()&&footer->geometry().bottom()<480);
+#endif
     window.resize(910,570);cap("empty-compact");
 #ifdef Q_OS_MACOS
     REQUIRE(checkMacGlass(&window,true));
@@ -341,6 +381,15 @@ int main(int argc,char **argv) {
     QApplication::sendEvent(&window,&drop);
     REQUIRE(!window.findChild<QWidget*>("drop")->property("dragging").toBool());
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
+#ifdef Q_OS_WIN
+    // Once the first import transition finishes the entire reading plane,
+    // including the empty space below the last row, should be the card colour.
+    REQUIRE(wait([&]{
+        const auto image=window.grab(page).toImage();
+        return image.pixelColor(image.width()/2,image.height()-24)==cardColour;
+    },1500));
+    REQUIRE(window.grab(page).toImage()!=welcome);
+#endif
     cap("queue");
     auto *rowMenu=combo("版本 1 的预设");
     REQUIRE(rowMenu);
@@ -493,6 +542,10 @@ int main(int argc,char **argv) {
     window.resize(920,600);cap("compact");
     REQUIRE(window.size()==QSize(920,600));
     REQUIRE(!sizeBar->visibleRegion().isEmpty()&&!button("开始转码")->visibleRegion().isEmpty());
+#ifdef Q_OS_WIN
+    window.resize(910,480);cap("short-queue");
+    REQUIRE(window.size()==QSize(910,480)&&!button("开始转码")->visibleRegion().isEmpty());
+#endif
     window.resize(1120,738);
     REQUIRE(click("返回整批"));
     REQUIRE(combo("整批预设")&&slider->value()==2);
@@ -561,38 +614,28 @@ int main(int argc,char **argv) {
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled()
         &&window.findChildren<QLabel*>("poster").size()==paths.size();},60000));
     idle(); // Let the deferred scroll restoration after the final rebuild finish.
-    auto *queue=window.findChild<QWidget*>("queue");
-    auto *footer=window.findChild<QWidget*>("footer");
-    REQUIRE(queue&&footer);
     auto *list=queue->findChild<QScrollArea*>();
     REQUIRE(list&&list->verticalScrollBar()->maximum()>0);
     auto *scroll=list->verticalScrollBar();
     scroll->setValue(scroll->maximum());
     idle();
-    // Align a real thumbnail just beneath the top of the bar. Sample above
-    // the folder button, in logical coordinates even at fractional DPI.
+    // The queue scrolls in its own card. Neither adjacent surface should
+    // depend on the geometry or colour of a thumbnail outside the viewport.
     const auto posters=list->findChildren<QLabel*>("poster");
     REQUIRE(posters.size()==paths.size());
-    const QPoint poster=posters.at(posters.size()-2)->mapTo(&window,QPoint());
-    const int top=footer->mapTo(&window,QPoint()).y();
-    const int offset=scroll->value()+poster.y()-top;
+    const int offset=scroll->maximum()/2;
     REQUIRE(offset>0&&offset<scroll->maximum());
-    const QRect band(poster.x()+8,top+4,posters.first()->width()-16,9);
+    const QRect band(footer->mapTo(&window,QPoint()),footer->size());
     const QRect inspector(runner->mapTo(&window,QPoint()),runner->size());
     const auto base=window.grab(band).toImage();
     const auto fixed=window.grab(inspector).toImage();
+    const auto last=window.grab(page).toImage();
     REQUIRE(!base.isNull()&&!fixed.isNull());
     scroll->setValue(offset);
     cap("scroll");
     const auto beneath=window.grab(band).toImage();
-    REQUIRE(base.size()==beneath.size()&&fixed==window.grab(inspector).toImage());
-    int changed=0;
-    for(int y=0;y<base.height();++y)for(int x=0;x<base.width();++x){
-        const auto a=base.pixel(x,y),b=beneath.pixel(x,y);
-        if(qAbs(qRed(a)-qRed(b))+qAbs(qGreen(a)-qGreen(b))+qAbs(qBlue(a)-qBlue(b))>6)++changed;
-    }
-    qInfo()<<"scroll colour change"<<changed<<"of"<<base.width()*base.height()<<"pixels";
-    REQUIRE(oe::reduceTransparency()?base==beneath:changed>base.width()*base.height()/10);
+    REQUIRE(last!=window.grab(page).toImage());
+    REQUIRE(base==beneath&&fixed==window.grab(inspector).toImage());
     scroll->setValue(scroll->maximum());idle();
     REQUIRE(base==window.grab(band).toImage());
     closeWindow->activated();

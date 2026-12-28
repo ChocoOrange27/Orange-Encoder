@@ -2,18 +2,22 @@
 
 轻量的本地视频转码与压缩工具。macOS 和 Windows 版均内置 FFmpeg 和 ffprobe，无需另装编解码器，可离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
 
+**Windows v0.7.0** 采用 Windows 11 Fluent Design，macOS 版保留原生液态玻璃。[查看 Windows 界面改动](docs/releases/v0.7.0-windows.md)
+
+![Windows v0.7.0 深色队列与输出设置](docs/windows-queue.png)
+
+## 已发布的安装包
+
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.6.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」，已有旧版时选择「替换」 |
-| Windows x64 | [v0.6.1 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
+| Windows x64 | [v0.7.0 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.0/Orange-Encoder-0.7.0-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.0/Orange-Encoder-0.7.0-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-**Windows 升级无需卸载。** 从 v0.5.3 或更早版本升级，请退出 Orange Encoder，下载并运行上表的安装程序，保留原安装位置。便携版请把 ZIP 解压到新目录。自 v0.6.1 起，可以在应用里检查并下载后续更新。[查看本版说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.6.1)
+**从 Windows v0.6.1 升级**　点击右上角「检查更新」→「下载更新」。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.7.0 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.7.0)
 
-两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.1/Orange-Encoder-0.6.1-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
+两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.0/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.0/Orange-Encoder-0.7.0-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.7.0/Orange-Encoder-0.7.0-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
 
 Windows 安装程序未使用 Authenticode 证书，系统可能提示发布者未知。Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
-
-![Orange Encoder 在 macOS 27 上的深色启动界面](docs/macos-welcome.png)
 
 首次启动使用深色模式。点右上角的太阳或月亮随时切换，程序会在当前用户的配置目录记住选择。切换外观不会改变转码参数或中断队列。
 
@@ -32,15 +36,25 @@ Windows v0.6.1 和 Mac v0.6.0 起提供软件内更新。两端独立发版，�
 
 ## 界面与外观
 
-![Windows 版长队列与悬浮底栏](docs/windows-scroll.png)
+### Windows
 
-Windows 版把山水背景延伸到标题栏，保留系统窗口按钮。Qt 根据玻璃边缘的曲率计算折射，设置面板柔化远景，底栏透出滚过的缩略图色彩。高光随指针移动，按钮按下时收缩，松开后回弹。可以在 Windows「辅助功能 → 视觉效果」中分别关闭透明效果和动画效果。
+![Windows 版启动界面](docs/welcome.png)
+
+山水插画只在等待导入时显示。加入视频后，左栏列出文件、输出版本和进度，右栏显示当前设置。橙色竖线标记正在单独调整的版本。左右两栏可以分别滚动，输出位置和「开始转码」固定在窗口底部。
+
+支持的 Windows 11 系统会为窗口底色提供 Mica 材质。菜单由 Qt 在应用内绘制 Acrylic 效果。可以在 Windows「辅助功能 → 视觉效果」中分别关闭透明和动画。关闭透明效果或系统不支持 Mica 时，窗口使用实色底色。文档截图取自应用内部，未包含系统合成的 Mica 和窗口按钮。
+
+[浅色队列](docs/light.png) · [长队列滚动](docs/windows-scroll.png) · [紧凑窗口](docs/windows-compact.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
+
+### macOS
+
+![Orange Encoder 在 macOS 27 上的深色启动界面](docs/macos-welcome.png)
 
 在 macOS 26 及以上，输出设置使用系统常规玻璃，底部操作栏使用更通透的玻璃。滚动长队列时，经过底栏下方的缩略图会透出柔和的色彩。拖动画质滑块时，镜片会折射下方的刻度，松手后吸附到最近一档。切换编码模式和打开菜单时也有相应的过渡。
 
 山水背景由应用在本地绘制。菜单只采样本窗口下方的界面，无需录屏权限。启用系统「降低透明度」后悬浮面板改用实色，启用「减弱动态效果」后关闭回弹和跟随指针的面板高光。较早的 macOS 使用 Qt 绘制的玻璃效果。
 
-[Mac 深色队列](docs/macos.png) · [Mac 浅色队列](docs/macos-light.png) · [Mac 长队列滚动](docs/macos-scroll.png) · [Windows 启动界面](docs/welcome.png) · [Windows 浅色模式](docs/light.png) · [预设菜单（浅色）](docs/presets-light.png) · [预设菜单（深色）](docs/presets-dark.png)
+[Mac 深色队列](docs/macos.png) · [Mac 浅色队列](docs/macos-light.png) · [Mac 长队列滚动](docs/macos-scroll.png)
 
 ## 快速上手
 
@@ -74,7 +88,7 @@ Windows 版把山水背景延伸到标题栏，保留系统窗口按钮。Qt 根
 
 ## 选用合适的格式
 
-展开「输出设置」顶部的预设菜单，按用途选择。格式和视频编码分列显示，橙色勾号标记已选预设。菜单展开时可以用方向键浏览，按 Enter 确认或 Esc 取消。
+展开「输出设置」顶部的预设菜单，按用途选择。格式和视频编码分列显示，勾号标记已选预设。菜单展开时可以用方向键浏览，按 Enter 确认或 Esc 取消。
 
 | 用途 | 容器 | 视频编码 | 自动音频 |
 | --- | --- | --- | --- |

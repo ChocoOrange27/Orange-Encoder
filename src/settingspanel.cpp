@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "settingspanel.h"
 #include "glass.h"
+#ifdef Q_OS_WIN
+#include "fluent.h"
+#endif
 
 namespace oe {
 // The left edge is zero. A smaller output fills part of the original track.
@@ -15,19 +18,30 @@ public:
         update();
     }
     void paintEvent(QPaintEvent *) override {
-        const bool dark=darkMode();
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         const QRectF track(0,3,width(),4);
         QPainterPath mask;mask.addRoundedRect(track,2,2);
+#ifdef Q_OS_WIN
+        p.fillPath(mask,fluent::line());
+#else
+        const bool dark=darkMode();
         p.fillPath(mask,dark?QColor(208,218,246,45):QColor(47,61,86,30));
+#endif
         p.setClipPath(mask);
         const bool growing=fraction>1.;
         const double x=growing?width()/fraction:0.;
         const double right=growing?width():width()*fraction;
+#ifdef Q_OS_WIN
+        const QColor fill=growing||fluent::highContrast()?fluent::accent():
+            QColor(darkMode()?"#79e4bb":"#097858");
+        p.setBrush(fill);p.setPen(Qt::NoPen);
+        p.drawRoundedRect(QRectF(x,3,right-x,4),2,2);
+#else
         QLinearGradient gradient(x,0,right,0);
         gradient.setColorAt(0,growing?"#ffb84d":dark?"#48c5a2":"#0c8771");
         gradient.setColorAt(1,growing?"#ff7524":dark?"#86efdc":"#17ab8d");
         p.fillRect(QRectF(x,3,right-x,4),gradient);
+#endif
     }
 private:
     double fraction=1.;
@@ -98,11 +112,19 @@ QMap<QString,QString> devices{{"auto","自动 · 优先硬件"},{"cpu","软件�
 
 SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     setObjectName("panel");
-    setFixedWidth(354);
     auto *v=new QVBoxLayout(this);
     v->setContentsMargins(0,0,0,10);v->setSpacing(0);
     auto *head=new QHBoxLayout;
+#ifdef Q_OS_WIN
+    // The main layout allocates a third of the available width to settings.
+    setMinimumWidth(330);setMaximumWidth(380);
+    setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+    head->setContentsMargins(16,0,16,0);
+    head->addStrut(58);
+#else
+    setFixedWidth(354);
     head->setContentsMargins(20,17,18,13);
+#endif
     heading=text("输出设置","heading");
     head->addWidget(heading);
     head->addStretch();
@@ -119,8 +141,13 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     auto *body=new QWidget;
     body->setObjectName("panelBody");
     content=new QVBoxLayout(body);
+#ifdef Q_OS_WIN
+    content->setContentsMargins(16,0,16,4);
+    content->setSpacing(10);
+#else
     content->setContentsMargins(20,4,19,4);
     content->setSpacing(11);
+#endif
     scroll->setWidget(body);
     scroll->viewport()->setAutoFillBackground(false);body->setAutoFillBackground(false);
     v->addWidget(scroll);
@@ -157,8 +184,13 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     area->setSpacing(2);area->setContentsMargins(0,2,0,3);
     auto *row=new QHBoxLayout;
     row->setSpacing(8);
+#ifdef Q_OS_WIN
+    row->addStrut(28);
+    qualityTitle=text({},"name");row->addWidget(qualityTitle);
+#else
     row->addWidget(text("画质","name"));
     qualityTitle=text({},"badge");row->addWidget(qualityTitle,0,Qt::AlignVCenter);
+#endif
     row->addStretch();
     preview=button("画质对比","link","compare");
     row->addWidget(preview);
@@ -177,7 +209,13 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     auto *top=new QHBoxLayout;
     estimateTitle=text({},"estimateTitle");
     estimateChange=text({},"estimateChange");
+#ifdef Q_OS_WIN
+    // Reserve space for the percentage when a batch also shows sample status.
+    estimateTitle->setWordWrap(true);
+    top->addWidget(estimateTitle,1);top->addWidget(estimateChange);
+#else
     top->addWidget(estimateTitle);top->addStretch();top->addWidget(estimateChange);
+#endif
     card->addLayout(top);
     auto *amount=new QHBoxLayout;
     amount->setSpacing(8);
@@ -224,12 +262,19 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     content->addWidget(field("剪辑规格",profile));
     hint=text({},"muted");hint->setWordWrap(true);
     content->addWidget(hint);
+#ifdef Q_OS_WIN
+    auto *sections=new QVBoxLayout;
+    sections->setSpacing(0);
+    content->addLayout(sections);
+#else
+    auto *sections=content;
+#endif
     auto section=[&](const QString &title,const QString &glyph,QWidget *part){
-        content->addWidget(rule());
+        sections->addWidget(rule());
         auto *toggle=button(title,"section",glyph);
         toggle->setCheckable(true);
-        content->addWidget(toggle);
-        content->addWidget(part);part->hide();
+        sections->addWidget(toggle);
+        sections->addWidget(part);part->hide();
         connect(toggle,&QPushButton::toggled,this,[this,part,toggle](bool on){
             part->setVisible(on);
             if(on)QTimer::singleShot(0,this,[this,part,toggle]{
@@ -242,7 +287,11 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
             });
         });
         auto *layout=new QVBoxLayout(part);
+#ifdef Q_OS_WIN
+        layout->setContentsMargins(0,6,0,14);layout->setSpacing(10);
+#else
         layout->setContentsMargins(0,0,0,4);layout->setSpacing(12);
+#endif
         return layout;
     };
     auto *video=section("视频设置","video",new QWidget);
@@ -275,6 +324,10 @@ void SettingsPanel::setPreviewSource(const QString &file){
 }
 void SettingsPanel::showEstimate(const SizeEstimate &e,bool hasFiles){
     const bool show=hasFiles && value.mode==Mode::Quality && value.codec!="prores" && value.codec!="copy";
+#ifdef Q_OS_WIN
+    // After import, the live estimate takes the place of the beginner hint.
+    qualityHelp->setVisible(!show);
+#endif
     estimateBox->setVisible(show);
     if(!show)return;
     const bool valid=e.valid();
@@ -367,7 +420,12 @@ void SettingsPanel::refresh(){
     preset->setCurrentIndex(n);
     mode->button(int(o.mode))->setChecked(true);
     quality->setValue(qualityStep(o));factor->setValue(o.quality);
+#ifdef Q_OS_WIN
+    qualityTitle->setText("画质 · "+qualityName(o));
+    quality->setToolTip(qualityHint(o));
+#else
     qualityTitle->setText(qualityName(o));
+#endif
     qualityHelp->setText(qualityHint(o));
     quality->setAccessibleDescription(qualityName(o)+"。"+qualityHint(o));
     target->setValue(o.targetMB);rate->setValue(o.bitrate);

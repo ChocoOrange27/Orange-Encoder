@@ -2,9 +2,13 @@
 #include "ui.h"
 #include "media.h"
 #include "glass.h"
+#ifdef Q_OS_WIN
+#include "fluent.h"
+#endif
 
 namespace oe {
 namespace {
+#ifndef Q_OS_WIN
 // Keep the native label, accessibility and hit area fixed during compression.
 class GlassButton final : public QPushButton {
 public:
@@ -22,17 +26,7 @@ protected:
             const auto r=QRectF(rect()).adjusted(dx,dy,-dx,-dy);
             const qreal radius=r.height()*.5;
             const auto role=amber?GlassRole::Accent:GlassRole::Capsule;
-#ifdef Q_OS_WIN
-            auto scene=GlassCanvas::underControl(this,r);
-            const qreal lift=(1.-pressure)*(.65+.35*response.hover());
-            p.setPen(Qt::NoPen);
-            for(int i=1;i<=3;++i){
-                p.setBrush(QColor(7,20,36,qRound(lift*(darkMode()?10:7))));
-                p.drawRoundedRect(r.translated(0,lift*i*.46).adjusted(-.35,0,.35,0),radius,radius);
-            }
-#else
             auto scene=(objectName()=="secondary"||amber)?GlassCanvas::sample(this,r):QImage();
-#endif
             paintGlass(p,r,radius,role,scene,response.focus(),response.hover(),pressure);
             if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
                 p.setPen(QPen(palette().color(QPalette::Highlight),1.4));p.setBrush(Qt::NoBrush);
@@ -44,6 +38,7 @@ protected:
 private:
     GlassResponse response{this};
 };
+#endif
 
 class SectionButton final : public QPushButton {
 public:
@@ -61,7 +56,13 @@ protected:
 };
 }
 QIcon symbol(const QString &name, const QColor &tint) {
+#ifdef Q_OS_WIN
+    const QColor color=tint.isValid()?tint:fluent::muted();
+    const auto icon=fluent::glyph(name,color);
+    if(!icon.isNull())return icon;
+#else
     const QColor color=tint.isValid()?tint:QColor(darkMode()?"#c5cbd8":"#475067");
+#endif
     QPixmap px(48,48);
     px.fill(Qt::transparent);
     QPainter p(&px);
@@ -113,6 +114,12 @@ QIcon symbol(const QString &name, const QColor &tint) {
 void setGlyph(QPushButton *b,const QString &glyph) {
     b->setProperty("glyph",glyph);
     const auto role=b->objectName();
+#ifdef Q_OS_WIN
+    const auto tint=role=="primary"?fluent::onAccent():
+        role=="link"?qApp->palette().color(QPalette::Link):
+        role=="tool"||role=="small"||role=="theme"?fluent::muted():fluent::text();
+    b->setIcon(symbol(glyph,tint));
+#else
     if(role=="primary"){
         auto icon=symbol(glyph,QColor("#341803"));
         icon.addPixmap(symbol(glyph,QColor(darkMode()?"#989fad":"#737a88")).pixmap(40),QIcon::Disabled);
@@ -124,17 +131,25 @@ void setGlyph(QPushButton *b,const QString &glyph) {
         icon.addPixmap(symbol(glyph,QColor("#321807")).pixmap(40),QIcon::Normal,QIcon::On);
         b->setIcon(icon);
     }else b->setIcon(symbol(glyph));
+#endif
 }
 QPushButton *button(const QString &label,const QString &style,const QString &glyph,QWidget *parent) {
     QPushButton *b;
     if(style=="section")b=new SectionButton(label,parent);
+#ifndef Q_OS_WIN
     else if(style=="primary"||style=="secondary"||style=="plain")b=new GlassButton(label,parent);
+#endif
     else b=new QPushButton(label,parent);
     b->setObjectName(style);
     b->setCursor(Qt::PointingHandCursor);
     b->setAutoDefault(false);
     if(!glyph.isEmpty())setGlyph(b,glyph);
+#ifdef Q_OS_WIN
+    const int size=style=="tool"||style=="small"||style=="link"?14:16;
+    b->setIconSize({size+(!label.isEmpty()&&glyph!="info"?4:0),size});
+#else
     b->setIconSize({17,17});
+#endif
     return b;
 }
 QLabel *text(const QString &s,const QString &role) {
@@ -166,7 +181,12 @@ QIcon brandIcon(){return QIcon(":/assets/orange.ico");}
 void showAbout(QWidget *parent){
     QMessageBox box(parent);
     box.setWindowTitle("关于 Orange Encoder");
+#ifdef Q_OS_WIN
+    fluent::styleWindow(&box);
+    box.setIconPixmap(brandIcon().pixmap(QSize(48,48),box.devicePixelRatioF()));
+#else
     box.setIconPixmap(brandIcon().pixmap(56));
+#endif
     box.setText("Orange Encoder  " OE_VERSION);
 #ifdef Q_OS_MACOS
     const QString licenses="Contents/Resources/licenses";
@@ -187,14 +207,15 @@ void showAbout(QWidget *parent){
 }
 
 void installStyle(QApplication &app){
-    app.setStyle("Fusion");
-    app.setEffectEnabled(Qt::UI_AnimateCombo,false);
-    QFont font;
 #ifdef Q_OS_WIN
-    font.setFamilies({"Segoe UI","Microsoft YaHei UI"});
-#endif
+    fluent::installControls(app);
+#else
+    app.setStyle("Fusion");
+    QFont font;
     font.setPixelSize(13);
     app.setFont(font);
+#endif
+    app.setEffectEnabled(Qt::UI_AnimateCombo,false);
 #ifndef Q_OS_MACOS
     // Finder and the Dock use the app bundle's high-resolution ICNS.
     app.setWindowIcon(brandIcon());
@@ -207,12 +228,17 @@ bool darkMode(){return qApp->property("dark").toBool();}
 
 QWidget *themeControl(){
     auto *modes=new Segments(true);
-    modes->setFixedSize(82,34);
+#ifdef Q_OS_WIN
+    constexpr int width=32;
+#else
+    constexpr int width=38;
+#endif
+    modes->setFixedSize(width*2+6,34);
     for(int id=0;id<2;++id){
         auto *item=button({},"theme",id?"moon":"sun");
         item->setAccessibleName(id?"深色模式":"浅色模式");
         item->setToolTip(item->accessibleName());
-        item->setFixedSize(38,28);
+        item->setFixedSize(width,28);
         modes->add(item,id);
         item->setChecked(id==int(darkMode()));
     }
@@ -229,8 +255,15 @@ void setDarkMode(bool dark){
     auto &app=*qApp;
     app.setProperty("dark",dark);
 #if QT_VERSION >= QT_VERSION_CHECK(6,8,0)
-    app.styleHints()->setColorScheme(dark?Qt::ColorScheme::Dark:Qt::ColorScheme::Light);
+    auto scheme=dark?Qt::ColorScheme::Dark:Qt::ColorScheme::Light;
+#ifdef Q_OS_WIN
+    if(fluent::highContrast())scheme=Qt::ColorScheme::Unknown;
 #endif
+    app.styleHints()->setColorScheme(scheme);
+#endif
+#ifdef Q_OS_WIN
+    fluent::applyStyle(app);
+#else
     const QColor ink(dark?"#f5f6fa":"#1d2435");
     const QColor base(dark?"#20232e":"#fafbff");
     const QColor muted(dark?"#c6cddd":"#4b556c");
@@ -354,6 +387,7 @@ QToolTip {padding:5px;color:@ink;background:@base;border:1px solid @edge;}
     };
     for(const auto &c:colors)sheet.replace(c.key,dark?c.night:c.day);
     app.setStyleSheet(sheet);
+#endif
     for(auto *w:QApplication::allWidgets()){
         auto *b=qobject_cast<QPushButton*>(w);
         if(b&&b->property("glyph").isValid())setGlyph(b,b->property("glyph").toString());

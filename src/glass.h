@@ -7,6 +7,7 @@ namespace oe {
 bool reduceGlassMotion();
 QImage landscape(bool dark);
 
+#ifndef Q_OS_WIN
 // Only the inspector and the action bar float over the content plane.
 class GlassCanvas final : public QWidget {
 public:
@@ -14,9 +15,6 @@ public:
     void addSurface(QWidget *pane,GlassRole role);
     void followQueue(QScrollArea *area);
     static QImage sample(const QWidget *widget,const QRectF &rect);
-#ifdef Q_OS_WIN
-    static QImage underControl(const QWidget *widget,const QRectF &rect);
-#endif
 protected:
     bool eventFilter(QObject *object,QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
@@ -29,14 +27,6 @@ private:
     QPixmap render(bool native) const;
     void scheduleSpill();
     void refreshSpill();
-#ifdef Q_OS_WIN
-    void prepareWindowsGlass();
-    void refreshWindowsGlass();
-    void renderBar();
-    QImage barLens;
-    QPixmap previous;
-    QVariantAnimation appearance;
-#endif
 #ifdef Q_OS_MACOS
     void prepareGlass();
     bool syncGlass();
@@ -57,6 +47,8 @@ private:
     QVariantAnimation glint;
 };
 
+#endif
+
 class Segments final : public QFrame {
 public:
     explicit Segments(bool icons=false);
@@ -66,7 +58,9 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 private:
     QVariantAnimation motion;
+#ifndef Q_OS_WIN
     GlassResponse response{this};
+#endif
     bool compact;
     QRectF current;
 };

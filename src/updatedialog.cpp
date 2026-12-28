@@ -7,6 +7,7 @@
 #include "macupdate.h"
 #elif defined(Q_OS_WIN)
 #include "winupdate.h"
+#include "fluent.h"
 #endif
 
 namespace oe {
@@ -34,14 +35,28 @@ public:
         :QDialog(parent),indicator(control),busy(std::move(inUse)),client(this,manager){
         setWindowTitle("软件更新");
         setObjectName("updates");
-        setFixedWidth(440);
         setAttribute(Qt::WA_QuitOnClose,false);
+#ifdef Q_OS_WIN
+        setFixedWidth(456);
+        fluent::styleWindow(this);
+        auto *outer=new QVBoxLayout(this);
+        outer->setContentsMargins(0,0,0,0);outer->setSpacing(0);
+        auto *body=new QVBoxLayout;
+        outer->addLayout(body);
+#else
+        setFixedWidth(440);
         auto *body=new QVBoxLayout(this);
+#endif
         body->setContentsMargins(24,24,24,20);
         body->setSpacing(14);
         auto *top=new QHBoxLayout;
+#ifdef Q_OS_WIN
+        auto *icon=text("");icon->setPixmap(brandIcon().pixmap(QSize(40,40),devicePixelRatioF()));
+        top->setSpacing(12);top->addWidget(icon);
+#else
         auto *icon=text("");icon->setPixmap(brandIcon().pixmap(48));
         top->addWidget(icon);top->addSpacing(6);
+#endif
         auto *labels=new QVBoxLayout;
         labels->addWidget(title=text("软件更新","heading"));
         QString edition;
@@ -65,15 +80,30 @@ public:
         body->addWidget(rule());
         auto *automatic=new QCheckBox("启动时自动检查更新");
         automatic->setChecked(settings.value("automatic",false).toBool());
+        auto *description=text("每天最多自动查询一次 GitHub。下载和安装都需你确认。","muted");
+#ifdef Q_OS_WIN
+        auto *preference=new QVBoxLayout;
+        preference->setSpacing(4);
+        preference->addWidget(automatic);
+        description->setContentsMargins(26,0,0,0);description->setWordWrap(true);
+        preference->addWidget(description);
+        body->addLayout(preference);
+        auto *footer=new QFrame;
+        footer->setObjectName("updateActions");
+        outer->addWidget(footer);
+        auto *row=new QHBoxLayout(footer);
+        row->setContentsMargins(20,14,20,14);row->setSpacing(8);
+#else
         body->addWidget(automatic);
-        body->addWidget(text("每天最多自动查询一次 GitHub。下载和安装都需你确认。","muted"));
+        body->addWidget(description);
         auto *row=new QHBoxLayout;
+        body->addLayout(row);
+#endif
         auto *page=button("发布说明","link");
         refresh=button("重新检查","small");
         auto *later=button("关闭","plain");
         primary=button("检查更新","primary");
         row->addWidget(page);row->addWidget(refresh);row->addStretch();row->addWidget(later);row->addWidget(primary);
-        body->addLayout(row);
         connect(page,&QPushButton::clicked,this,[this]{QDesktopServices::openUrl(release.page());});
         connect(refresh,&QPushButton::clicked,this,&UpdateDialog::check);
         connect(later,&QPushButton::clicked,this,&QWidget::hide);

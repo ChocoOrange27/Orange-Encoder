@@ -6,11 +6,13 @@
 #include <QWidget>
 
 namespace oe {
-enum class GlassRole { Panel, Bar, Capsule, Selection, Thumb, Menu, Accent };
 bool reduceTransparency();
+#ifndef Q_OS_WIN
+enum class GlassRole { Panel, Bar, Capsule, Selection, Thumb, Menu, Accent };
 // If provided, the image covers rect plus a 12 point margin on all sides.
 void paintGlass(QPainter &p,const QRectF &rect,qreal radius,GlassRole role,
                 const QImage &behind={},QPointF focus={},qreal hover=0,qreal press=0);
+#endif
 
 // Track the visual state separately from the button value and hit target.
 class GlassResponse final : public QObject {

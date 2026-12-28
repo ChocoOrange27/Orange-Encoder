@@ -2,6 +2,12 @@
 #pragma once
 #include <QtWidgets>
 namespace oe {
+#ifdef Q_OS_WIN
+namespace fluent {
+void installControls(QApplication &app);
+QIcon glyph(const QString &name,const QColor &tint);
+}
+#endif
 void installStyle(QApplication &app);
 QIcon brandIcon();
 bool darkMode();

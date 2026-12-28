@@ -5,6 +5,7 @@
 #include "updatedialog.h"
 #include <utility>
 #ifdef Q_OS_WIN
+#include "fluent.h"
 #include <qt_windows.h>
 #include <shlobj.h>
 #endif
@@ -55,6 +56,15 @@ public:
     QPushButton *extra=nullptr;
     QPushButton *reveal=nullptr;
 protected:
+    void paintEvent(QPaintEvent *event) override {
+        QFrame::paintEvent(event);
+        if(!property("selected").toBool())return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fluent::highContrast()?fluent::text():fluent::accent());
+        painter.drawRoundedRect(QRectF(0,(height()-24)*.5,3,24),1.5,1.5);
+    }
     void resizeEvent(QResizeEvent *e) override {
         QFrame::resizeEvent(e);
         const bool narrow=width()<600;
@@ -71,6 +81,15 @@ protected:
 #endif
 class Header final : public QFrame {
 protected:
+#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if(event->button()==Qt::LeftButton&&(window()->windowFlags()&Qt::ExpandedClientAreaHint)){
+            if(window()->isMaximized())window()->showNormal();else window()->showMaximized();
+            return;
+        }
+        QFrame::mouseDoubleClickEvent(event);
+    }
+#endif
     void mousePressEvent(QMouseEvent *event) override {
 #if (defined(Q_OS_MACOS) || defined(Q_OS_WIN)) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
         // Buttons handle their own presses. Drag from the unused title area.
@@ -166,7 +185,12 @@ bool EncoderApplication::event(QEvent *e){
 }
 MainWindow::MainWindow(){
     setWindowTitle("Orange Encoder");
+#ifdef Q_OS_WIN
+    // A 1080p display at 200% leaves less than 540 logical pixels vertically.
+    setMinimumSize(910,480);
+#else
     setMinimumSize(910,570);
+#endif
     const QSize space=QGuiApplication::primaryScreen()->availableGeometry().size();
     resize(qMin(1140,space.width()-56),qMin(742,space.height()-72));
     setAcceptDrops(true);
@@ -210,6 +234,9 @@ void MainWindow::closeEvent(QCloseEvent *e){
     if(encoding){
         QMessageBox box(QMessageBox::Question,"退出 Orange Encoder",
             "停止当前任务并退出？已完成的文件将保留。",QMessageBox::NoButton,this);
+#ifdef Q_OS_WIN
+        fluent::styleWindow(&box);
+#endif
         auto *stop=box.addButton("停止并退出",QMessageBox::DestructiveRole);
         auto *resume=box.addButton("继续转码",QMessageBox::RejectRole);
         box.setDefaultButton(resume);box.setEscapeButton(resume);
@@ -219,14 +246,25 @@ void MainWindow::closeEvent(QCloseEvent *e){
     closing=true;worker.cancel();probe.kill();e->accept();
 }
 void MainWindow::setup(){
+#ifdef Q_OS_WIN
+    auto *central=new fluent::Canvas(this);
+#else
     auto *central=new GlassCanvas(this);
+#endif
     setCentralWidget(central);
     auto *root=new QVBoxLayout(central);
-    root->setSpacing(0);root->setContentsMargins(16,0,16,15);
+    root->setSpacing(0);
     auto *header=new Header;
     header->setObjectName("header");
     auto *bar=new QHBoxLayout(header);
+#ifdef Q_OS_WIN
+    root->setContentsMargins(0,0,0,0);
+    bar->setContentsMargins(16,5,12,5);
+    bar->setSpacing(8);
+#else
+    root->setContentsMargins(16,0,16,15);
     bar->setContentsMargins(7,13,1,13);bar->setSpacing(10);
+#endif
 #if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
     if(windowFlags()&Qt::ExpandedClientAreaHint){
         bar->setContentsMargins(75,5,1,10);
@@ -234,9 +272,13 @@ void MainWindow::setup(){
     }
 #elif defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
     if(windowFlags()&Qt::ExpandedClientAreaHint)
-        bar->setContentsMargins(7,10,150,10);
+        bar->setContentsMargins(16,5,150,5);
 #endif
+#ifdef Q_OS_WIN
+    auto *logo=text("");logo->setPixmap(brandIcon().pixmap(QSize(22,22),devicePixelRatioF()));
+#else
     auto *logo=text("");logo->setPixmap(brandIcon().pixmap(30));
+#endif
     bar->addWidget(logo);bar->addWidget(text("Orange Encoder","brand"));
     bar->addStretch();
     bar->addWidget(themeControl(),0,Qt::AlignVCenter);
@@ -247,19 +289,33 @@ void MainWindow::setup(){
     bar->addWidget(updates);
 #endif
     auto *about=button("关于","ghost","info");
+#ifdef Q_OS_WIN
+    about->setText({});
+    about->setAccessibleName("关于");
+    about->setToolTip("关于 Orange Encoder");
+#endif
     bar->addWidget(about);
     connect(about,&QPushButton::clicked,this,[this]{showAbout(this);});
     root->addWidget(header);
-    auto *center=new QHBoxLayout;center->setSpacing(14);
+    auto *center=new QHBoxLayout;
     root->addLayout(center,1);
     auto *queuePane=widget("queue");
     auto *left=new QVBoxLayout(queuePane);
-    left->setContentsMargins(15,14,15,2);left->setSpacing(12);
     center->addWidget(queuePane,1);
 
     panel=new SettingsPanel;
     center->addWidget(panel);
+#ifdef Q_OS_WIN
+    center->setContentsMargins(16,0,16,14);
+    center->setSpacing(12);
+    center->setStretch(0,2);center->setStretch(1,1);
+    left->setContentsMargins(16,0,16,12);
+    left->setSpacing(0);
+#else
+    center->setSpacing(14);
+    left->setContentsMargins(15,14,15,2);left->setSpacing(12);
     central->addSurface(panel,GlassRole::Panel);
+#endif
     panel->edit(batch,nullptr,{});
     connect(panel,&SettingsPanel::dismissed,this,[this]{selectPanel(0);});
     connect(panel,&SettingsPanel::adjustingChanged,this,[this]{
@@ -286,7 +342,13 @@ void MainWindow::setup(){
     });
     fileTools=new QWidget;
     auto *line=new QHBoxLayout(fileTools);
-    line->setContentsMargins(5,0,0,0);line->setSpacing(9);
+    line->setSpacing(9);
+#ifdef Q_OS_WIN
+    line->setContentsMargins(0,0,0,0);
+    fileTools->setFixedHeight(58);
+#else
+    line->setContentsMargins(5,0,0,0);
+#endif
     line->addWidget(text("视频队列","heading"));
     numFiles=text({},"count");line->addWidget(numFiles,0,Qt::AlignVCenter);
     line->addStretch();
@@ -296,6 +358,9 @@ void MainWindow::setup(){
     connect(choose,&QPushButton::clicked,this,&MainWindow::chooseFiles);
     left->addWidget(fileTools);
     notice=new Elide({},"muted");notice->hide();left->addWidget(notice);
+#ifdef Q_OS_WIN
+    notice->setContentsMargins(1,6,1,10);
+#endif
     stage=new QStackedWidget;left->addWidget(stage,1);
     auto *empty=widget("drop");
     auto *drop=new QVBoxLayout(empty);
@@ -311,6 +376,9 @@ void MainWindow::setup(){
     drop->addLayout(buttons);
     drop->addSpacing(11);
     drop->addWidget(text("MP4    ·    MOV    ·    MKV    ·    WebM    ·    AVI","tiny"),0,Qt::AlignCenter);
+#ifdef Q_OS_WIN
+    drop->addSpacerItem(new QSpacerItem(0,42,QSizePolicy::Minimum,QSizePolicy::Maximum));
+#endif
     connect(open,&QPushButton::clicked,this,&MainWindow::chooseFiles);
     connect(dir,&QPushButton::clicked,this,[this]{
         auto path=QFileDialog::getExistingDirectory(this,"添加文件夹");
@@ -321,22 +389,43 @@ void MainWindow::setup(){
     rows=new QWidget;list=new QVBoxLayout(rows);
     list->setSpacing(0);list->setContentsMargins(0,0,0,0);
     scroll->setWidget(rows);stage->addWidget(scroll);
+#ifndef Q_OS_WIN
     central->followQueue(scroll);
+#endif
     scroll->viewport()->setAutoFillBackground(false);rows->setAutoFillBackground(false);
+#ifndef Q_OS_WIN
     root->addSpacing(7);
+#endif
     progress=new QProgressBar;progress->setTextVisible(false);progress->setFixedHeight(4);root->addWidget(progress);progress->hide();
+#ifndef Q_OS_WIN
     root->addSpacing(7);
+#endif
     auto *footer=widget("footer");
+#ifdef Q_OS_WIN
+    central->bind(queuePane,panel,footer,stage);
+#else
     central->addSurface(footer,GlassRole::Bar);
+#endif
     auto *f=new QHBoxLayout(footer);
+#ifdef Q_OS_WIN
+    f->setContentsMargins(12,14,16,14);f->setSpacing(10);
+    folder=button("输出位置","ghost","folder");f->addWidget(folder);
+#else
     f->setContentsMargins(14,10,10,10);f->setSpacing(12);
     folder=button("输出位置","plain","folder");f->addWidget(folder);
+#endif
     destination=new Elide({},"muted");f->addWidget(destination,1);
     folderReset=button("恢复默认","small");f->addWidget(folderReset);
     connect(folderReset,&QPushButton::clicked,this,[this]{lastFolder.clear();updateSummary();});
     connect(folder,&QPushButton::clicked,this,&MainWindow::chooseFolder);
     summary=text({},"muted");f->addWidget(summary);f->addSpacing(4);
-    go=button("开始转码","primary","play");go->setMinimumWidth(155);f->addWidget(go);
+    go=button("开始转码","primary","play");
+#ifdef Q_OS_WIN
+    go->setMinimumWidth(132);
+#else
+    go->setMinimumWidth(155);
+#endif
+    f->addWidget(go);
     connect(go,&QPushButton::clicked,this,[this]{if(encoding)cancelQueue();else enqueue();});
     root->addWidget(footer);
     open->setFocus(Qt::OtherFocusReason);
@@ -621,7 +710,11 @@ QWidget *MainWindow::versionLine(int i,int j){
 #endif
     wrap->setProperty("selected",id==selected);
     auto *line=new QHBoxLayout(wrap);
+#ifdef Q_OS_WIN
+    line->setContentsMargins(8,13,3,13);line->setSpacing(6);
+#else
     line->setContentsMargins(11,11,8,11);line->setSpacing(6);
+#endif
     const auto &c=clips[i];
     const auto &m=c.media;
     if(!j){
@@ -773,6 +866,9 @@ void MainWindow::rebuild(){
         auto *group=widget("stack");
         auto *items=new QVBoxLayout(group);
         items->setContentsMargins(1,1,1,1);items->setSpacing(0);
+#ifdef Q_OS_WIN
+        items->addWidget(rule());
+#endif
         for(int i=0;i<clips.size();++i){
             if(i)items->addWidget(rule());
             items->addWidget(clipCard(i));
@@ -789,6 +885,9 @@ void MainWindow::rebuild(){
 void MainWindow::showDetails(int id){
     auto *v=version(id);if(!v)return;
     QMessageBox info(this);info.setWindowTitle("任务详情");
+#ifdef Q_OS_WIN
+    fluent::styleWindow(&info);
+#endif
     info.setTextFormat(Qt::PlainText);info.setIcon(QMessageBox::Warning);
     info.setText(fileLabel(owner(id)->media.path)+"  ·  "+planLabel(v->options));
     info.setInformativeText(v->status);

@@ -1,3 +1,15 @@
+# Windows 0.7.0 Fluent Design
+
+在 Windows 11 x64 上使用 Qt 6.12.1、GCC 16.2 和 Windows GDI 字体引擎构建。复测命令见 [Windows 构建说明](BUILD.md)。
+
+- 核心、更新和签名三组 CTest 通过。界面回归覆盖 100% 和 200% 离屏缩放、150% Windows 原生窗口。检查深浅色、画质拖动与对比、预设切换、单独设置、长队列和更新对话框。
+- 原生窗口测试读回 DWM 主窗口背景类型 2，确认主窗口没有分层窗口标志。浅色和深色预设、队列版本和专业参数菜单均有透明通道及分层窗口标志。
+- 在 910 × 480 个逻辑像素下检查两栏和固定底栏。界面图只取应用控件，系统合成的标题栏按钮和 Mica 材质需在 Windows 桌面上查看。
+- 便携包隔离测试通过。22 个软件编码与封装输出、5 个 NVENC 和 Quick Sync 输出、1 个自动回退输出及 8 个队列输出全部完整解码。原片哈希保持不变。此轮未在 AMD 显卡上测试 AMF。
+- macOS 保留原有原生玻璃和较早系统的兼容实现。此轮未在 Mac 上构建或运行。未更改系统高对比度和透明度偏好做真机复测。
+
+[Windows 启动](welcome.png) · [浅色队列](light.png) · [长队列滚动](windows-scroll.png) · [紧凑窗口](windows-compact.png)
+
 # Windows 0.6.1 软件内更新
 
 在 Windows 11 x64（内部版本 26300）、Intel UHD Graphics 和 NVIDIA GeForce RTX 5070 Ti Laptop GPU 上运行。构建工具为 GCC 16.2、Qt 6.12.1、NSIS 3.13 和自带的 FFmpeg 9.1。命令见 [Windows 构建说明](BUILD.md)和[发布流程](UPDATES.md)。
@@ -77,8 +89,6 @@ Mac 覆盖测试使用独立测试程序。0.6.0 是第一版带更新器的应�
 | 结果验证 | 标准硬件回归覆盖 22 组软件编码及封装、5 组指定硬件、1 组自动回退和 8 个队列输出。逐个用 ffprobe 检查并用 FFmpeg 完整解码音视频，核对源文件 SHA-256 |
 
 补充测试覆盖 30 个转码输出、3 个预期失败和 13 个队列输出。其中包含原生 10 位 HEVC、旋转元数据、硬编五档画质、低码率自动选择软件编码、整批转码时取消等待项、重复及延后导入和退出确认。独立补测与标准回归有部分场景重叠。
-
-[Windows 启动](welcome.png) · [浅色队列](light.png) · [长队列滚动](windows-scroll.png) · [紧凑窗口](windows-compact.png)
 
 ## 画质模式下的体积估算
 

@@ -3,9 +3,17 @@
 #include "quality.h"
 #include "ui.h"
 #include "glass.h"
+#ifdef Q_OS_WIN
+#include "fluent.h"
+#endif
 
 namespace oe {
 namespace {
+#ifdef Q_OS_WIN
+constexpr int screenRadius=8,labelRadius=4;
+#else
+constexpr int screenRadius=14,labelRadius=7;
+#endif
 // Paint both native frame grabs in exactly the same viewport.
 class SplitFrame final : public QSlider {
 public:
@@ -31,7 +39,7 @@ private:
         QPainter p(this);
         p.setRenderHints(QPainter::SmoothPixmapTransform|QPainter::Antialiasing);
         QPainterPath screen;
-        screen.addRoundedRect(QRectF(rect()),14,14);p.setClipPath(screen);
+        screen.addRoundedRect(QRectF(rect()),screenRadius,screenRadius);p.setClipPath(screen);
         p.fillPath(screen,QColor("#0d0f16"));
         if(encoded.isNull()||original.isNull()){
             p.setPen(Qt::white);p.drawText(rect(),Qt::AlignCenter,"正在生成对比画面…");return;
@@ -47,13 +55,27 @@ private:
         p.setPen(QPen(Qt::white,2));
         p.drawLine(QPointF(divider,picture.top()),QPointF(divider,picture.bottom()));
         p.translate(divider,height()*.5);
+#ifdef Q_OS_WIN
+        p.setBrush(fluent::accent());
+        p.setPen(QPen(Qt::white,1.5));
+        p.drawEllipse(QPointF(),15.,15.);
+        if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(Qt::black,3));
+            p.drawEllipse(QPointF(),18.,18.);
+            p.setPen(QPen(Qt::white,1.5));
+            p.drawEllipse(QPointF(),18.,18.);
+        }
+        p.setPen(QPen(fluent::onAccent(),1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+#else
         paintGlass(p,QRectF(-17,-17,34,34),17,GlassRole::Accent);
         p.setPen(QPen(QColor("#341803"),1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+#endif
         for(int i:{-1,1})p.drawPolyline(QPolygonF{{3.*i,-4.},{7.*i,0.},{3.*i,4.}});
         p.resetTransform();
         for(int i:{0,1}){
             QRect r(i?width()-90:16,16,74,28);
-            p.setPen(Qt::NoPen);p.setBrush(QColor(15,18,22,170));p.drawRoundedRect(r,7,7);
+            p.setPen(Qt::NoPen);p.setBrush(QColor(15,18,22,170));p.drawRoundedRect(r,labelRadius,labelRadius);
             p.setPen(Qt::white);p.drawText(r,Qt::AlignCenter,i?"转码后":"原片");
         }
     }
@@ -227,6 +249,9 @@ void compareFrames(QWidget *parent,const Media &source,const Options &settings,c
                    std::function<void(int,const VideoSamples &)> apply){
     auto *window=new Preview(parent,source,settings,samples,apply);
     if(parent->testAttribute(Qt::WA_DontShowOnScreen))window->setAttribute(Qt::WA_DontShowOnScreen);
+#ifdef Q_OS_WIN
+    fluent::styleWindow(window);
+#endif
     window->open();
 }
 } // namespace oe

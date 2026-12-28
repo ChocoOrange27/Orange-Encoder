@@ -2,6 +2,9 @@
 #include "quality.h"
 #include "ui.h"
 #include "glass.h"
+#ifdef Q_OS_WIN
+#include "fluent.h"
+#endif
 #include <QMouseEvent>
 #include <QPainter>
 #include <QWheelEvent>
@@ -33,7 +36,12 @@ QString qualityHint(const Options &o) {
     return hints.at(qualityStep(o));
 }
 QualitySlider::QualitySlider():QSlider(Qt::Horizontal),response(this) {
-    setRange(0,4);setValue(2);setPageStep(1);setFixedHeight(65);
+    setRange(0,4);setValue(2);setPageStep(1);
+#ifdef Q_OS_WIN
+    setFixedHeight(47);
+#else
+    setFixedHeight(65);
+#endif
     setFocusPolicy(Qt::StrongFocus);setCursor(Qt::PointingHandCursor);
     setAccessibleName("画质");
     setAccessibleDescription("五档画质。向左减小体积，向右保留更多细节。");
@@ -60,7 +68,7 @@ void QualitySlider::settle(int step){
     }
 }
 void QualitySlider::trackPointer(qreal x){
-    // The lens follows the pointer continuously. Only the five discrete stops
+    // The handle follows the pointer continuously. Only the five discrete stops
     // are exposed to the encoder, size estimates and accessibility clients.
     position=qBound(0.,(x-16)*4/qMax(1,width()-32),4.);
     setValue(qRound(position));update();
@@ -78,9 +86,48 @@ void QualitySlider::mouseReleaseEvent(QMouseEvent *e) {
 void QualitySlider::wheelEvent(QWheelEvent *e) { e->ignore(); }
 
 void QualitySlider::paintEvent(QPaintEvent *) {
-    const bool dark=darkMode();
     const qreal step=isSliderDown()||motion.state()==QAbstractAnimation::Running?position:value();
-    const qreal start=16,span=width()-2*start,y=28,knob=start+step*span/4;
+    const qreal start=16,span=width()-2*start,knob=start+step*span/4;
+#ifdef Q_OS_WIN
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    if(!isEnabled())p.setOpacity(.5);
+    constexpr qreal y=15;
+    const QPointF center(knob,y);
+    const bool contrast=fluent::highContrast();
+    auto idle=fluent::muted();
+    if(!contrast)idle.setAlpha(140);
+    p.setPen(QPen(idle,4,Qt::SolidLine,Qt::RoundCap));
+    p.drawLine(QPointF(start,y),QPointF(start+span,y));
+    p.setPen(QPen(fluent::accent(),4,Qt::SolidLine,Qt::RoundCap));
+    if(step>0)p.drawLine(QPointF(start,y),center);
+
+    // The outer ring stays fixed. Only the inner dot responds to hover/press.
+    const qreal hover=response.hover()*qMax(0.,1-qAbs(response.focus().x()-knob)/40);
+    const qreal radius=6+hover-1.5*qBound(0.,response.press(),1.);
+    if(!contrast){
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0,0,0,25));
+        p.drawEllipse(center+QPointF(0,1),11.,11.);
+    }
+    p.setBrush(fluent::control());
+    p.setPen(QPen(contrast?fluent::text():fluent::line(),1));
+    p.drawEllipse(center,10.,10.);
+    p.setPen(Qt::NoPen);
+    p.setBrush(fluent::accent());
+    p.drawEllipse(center,radius,radius);
+    if(hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange)){
+        p.setPen(QPen(fluent::text(),2));p.setBrush(Qt::NoBrush);
+        p.drawEllipse(center,13.,13.);
+    }
+    auto font=p.font();font.setPixelSize(12);p.setFont(font);
+    p.setPen(fluent::muted());
+    const QRect labels(0,27,width(),20);
+    p.drawText(labels,Qt::AlignLeft|Qt::AlignVCenter,"更小体积");
+    p.drawText(labels,Qt::AlignRight|Qt::AlignVCenter,"更清晰");
+#else
+    const bool dark=darkMode();
+    const qreal y=28;
     const QColor accent(dark?"#ffac61":"#ec711b");
     const auto idle=dark?QColor(210,225,242,90):QColor(44,66,92,79);
     const auto dpr=qMin(devicePixelRatioF(),2.);
@@ -143,5 +190,6 @@ void QualitySlider::paintEvent(QPaintEvent *) {
         p.drawText(QRect(0,40,width(),22),align|Qt::AlignVCenter,
                    i==0?"更小体积":i==2?"均衡":"更清晰");
     }
+#endif
 }
 } // namespace oe
