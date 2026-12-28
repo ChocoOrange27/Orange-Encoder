@@ -2,7 +2,9 @@
 #include "glass.h"
 #include "fluent.h"
 #include "ui.h"
+#include "mainwindow.h"
 #include <qt_windows.h>
+#include <windowsx.h>
 #include <dwmapi.h>
 #include <roapi.h>
 #include <winstring.h>
@@ -78,9 +80,10 @@ public:
     explicit Frame(fluent::Canvas *canvas):QObject(canvas),host(canvas->window()),surface(canvas) {
         change.setSingleShot(true);
         connect(&change,&QTimer::timeout,this,[this]{
-            const bool contrast=effects().contrast;
+            const auto previous=effects();
             effects()=systemEffects();
-            if(contrast!=effects().contrast||effects().contrast)setDarkMode(darkMode());
+            if(previous.solid!=effects().solid||previous.contrast!=effects().contrast||
+               effects().contrast)setDarkMode(darkMode());
             sync();
         });
         host->installEventFilter(this);
@@ -92,6 +95,7 @@ private:
     QWidget *host;
     fluent::Canvas *surface;
     QTimer change;
+    bool captionDark=false;
     bool nativeEventFilter(const QByteArray &type,void *message,qintptr *) override {
         if(type!="windows_generic_MSG")return false;
         switch(static_cast<MSG*>(message)->message){
@@ -101,13 +105,23 @@ private:
         return false;
     }
     bool eventFilter(QObject *,QEvent *event) override {
-        if(event->type()==QEvent::Show||event->type()==QEvent::PaletteChange||
-           event->type()==QEvent::WinIdChange)sync();
+        if(event->type()==QEvent::Show||event->type()==QEvent::WinIdChange)sync();
+        if(event->type()==QEvent::PaletteChange&&host->internalWinId()){
+            // A palette change doesn't require recomputing composition or
+            // extending the frame again. Qt sends several of these per click.
+            const BOOL dark=darkMode()&&!effects().contrast;
+            if(captionDark!=bool(dark)){
+                captionDark=dark;
+                DwmSetWindowAttribute(reinterpret_cast<HWND>(host->internalWinId()),
+                                      immersiveDark,&dark,sizeof(dark));
+            }
+        }
         return false;
     }
     void sync(){
         if(!host->internalWinId())return;
         const auto hwnd=reinterpret_cast<HWND>(host->internalWinId());
+        captionDark=darkMode()&&!effects().contrast;
         styleCaption(hwnd);
         BOOL composition=FALSE;
         const bool supported=!effects().solid&&host->windowHandle()&&host->windowHandle()->format().hasAlpha()
@@ -115,12 +129,82 @@ private:
             &&SUCCEEDED(DwmIsCompositionEnabled(&composition))&&composition;
         const int type=supported?mainBackdrop:noBackdrop;
         const bool accepted=SUCCEEDED(DwmSetWindowAttribute(hwnd,backdropType,&type,sizeof(type)))&&supported;
-        const MARGINS margins=accepted?MARGINS{-1,-1,-1,-1}:MARGINS{};
+        const bool integrated=host->property("integratedCaption").toBool();
+        const MARGINS margins=accepted?MARGINS{-1,-1,-1,-1}:
+            integrated?MARGINS{0,0,GetSystemMetricsForDpi(SM_CYCAPTION,GetDpiForWindow(hwnd)),0}:MARGINS{};
         const bool applied=SUCCEEDED(DwmExtendFrameIntoClientArea(hwnd,&margins))&&accepted;
         surface->setBackdrop(applied);
     }
 };
 } // namespace
+
+// Keep one native caption button strip. Qt's ExpandedClientAreaHint adds a
+// layered title-bar HWND that can overlap a repainted Win32 non-client frame.
+bool MainWindow::nativeEvent(const QByteArray &type,void *message,qintptr *result){
+    auto *msg=static_cast<MSG*>(message);
+    if(type!="windows_generic_MSG"||!property("integratedCaption").toBool())
+        return QMainWindow::nativeEvent(type,message,result);
+    const HWND hwnd=msg->hwnd;
+    const auto id=msg->message;
+    if(id==WM_NCCALCSIZE&&msg->wParam){
+        auto &client=reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam)->rgrc[0];
+        const LONG top=client.top;
+        DefWindowProcW(hwnd,id,msg->wParam,msg->lParam);
+        // Keep Windows' resize borders, including the offscreen part of a
+        // maximized window, and extend only the top edge into the caption.
+        const auto dpi=GetDpiForWindow(hwnd);
+        client.top=top+(IsZoomed(hwnd)?GetSystemMetricsForDpi(SM_CYSIZEFRAME,dpi)
+                                       +GetSystemMetricsForDpi(SM_CXPADDEDBORDER,dpi):0);
+        *result=0;
+        return true;
+    }
+    LRESULT value=0;
+    if(DwmDefWindowProc(hwnd,id,msg->wParam,msg->lParam,&value)){
+        *result=value;
+        return true;
+    }
+    if(id==WM_NCACTIVATE){
+        // DefWindowProc otherwise paints a classic caption on activation.
+        *result=DefWindowProcW(hwnd,id,msg->wParam,-1);
+        return true;
+    }
+    if(id==WM_NCHITTEST){
+        POINT pt{GET_X_LPARAM(msg->lParam),GET_Y_LPARAM(msg->lParam)};
+        ScreenToClient(hwnd,&pt);
+        RECT box{};
+        GetClientRect(hwnd,&box);
+        if(PtInRect(&box,pt)){
+            const auto dpi=GetDpiForWindow(hwnd);
+            const int edge=GetSystemMetricsForDpi(SM_CYSIZEFRAME,dpi)+GetSystemMetricsForDpi(SM_CXPADDEDBORDER,dpi);
+            *result=HTCLIENT;
+            // A maximized, inactive window can receive no hit from DWM even
+            // when the caption glyphs are visible. Use the compositor's own
+            // button bounds before treating the vacant header as a drag area.
+            if(pt.x>=box.right-MulDiv(160,dpi,96)&&pt.y<MulDiv(48,dpi,96)){
+                RECT buttons{},windowRect{};
+                if(SUCCEEDED(DwmGetWindowAttribute(hwnd,DWMWA_CAPTION_BUTTON_BOUNDS,&buttons,sizeof(buttons)))&&
+                   GetWindowRect(hwnd,&windowRect)&&!IsRectEmpty(&buttons)){
+                    const POINT pos{GET_X_LPARAM(msg->lParam)-windowRect.left,GET_Y_LPARAM(msg->lParam)-windowRect.top};
+                    if(PtInRect(&buttons,pos)){
+                        const auto index=(pos.x-buttons.left)*3/(buttons.right-buttons.left);
+                        *result=index==0?HTMINBUTTON:index==1?HTMAXBUTTON:HTCLOSE;
+                        return true;
+                    }
+                }
+            }
+            if(!IsZoomed(hwnd)&&pt.y<edge){
+                *result=pt.x<edge?HTTOPLEFT:pt.x>=box.right-edge?HTTOPRIGHT:HTTOP;
+            }else if(auto *item=childAt(QPoint(pt.x,pt.y)/devicePixelRatioF())){
+                for(;item&&item!=this;item=item->parentWidget()){
+                    if(qobject_cast<QAbstractButton*>(item))break;
+                    if(item->objectName()=="header"){*result=HTCAPTION;break;}
+                }
+            }
+            return true;
+        }
+    }
+    return QMainWindow::nativeEvent(type,message,result);
+}
 
 bool reduceGlassMotion(){return effects().still;}
 bool reduceTransparency(){return effects().solid;}
@@ -134,11 +218,11 @@ QColor systemColor(int index){
     const auto c=GetSysColor(index);
     return QColor(GetRValue(c),GetGValue(c),GetBValue(c));
 }
-QColor base(){return highContrast()?systemColor(COLOR_WINDOW):QColor(darkMode()?"#202124":"#f3f4f6");}
-QColor card(){return highContrast()?base():QColor(darkMode()?"#2b2c2f":"#fbfbfc");}
-QColor control(){return highContrast()?systemColor(COLOR_BTNFACE):QColor(darkMode()?"#37383b":"#ffffff");}
+QColor base(){return highContrast()?systemColor(COLOR_WINDOW):QColor(darkMode()?"#192330":"#e8f0f7");}
+QColor card(){return highContrast()?base():QColor(darkMode()?"#243140":"#f7fafc");}
+QColor control(){return highContrast()?systemColor(COLOR_BTNFACE):QColor(darkMode()?"#354456":"#ffffff");}
 QColor text(){return highContrast()?systemColor(COLOR_WINDOWTEXT):QColor(darkMode()?"#f7f8fa":"#1c1d20");}
-QColor muted(){return highContrast()?text():QColor(darkMode()?"#c3c5cb":"#54565c");}
+QColor muted(){return highContrast()?text():QColor(darkMode()?"#c9d5e3":"#445569");}
 QColor accent(){return highContrast()?systemColor(COLOR_HIGHLIGHT):QColor(darkMode()?"#ffa34d":"#fa811e");}
 QColor onAccent(){return highContrast()?systemColor(COLOR_HIGHLIGHTTEXT):QColor("#241504");}
 QColor line(){return highContrast()?text():(darkMode()?QColor(255,255,255,25):QColor(0,0,0,23));}
@@ -147,24 +231,16 @@ QColor hover(){return highContrast()?control():darkMode()?QColor(255,255,255,15)
 void prepareFrame(Canvas *canvas){
     if(QGuiApplication::platformName()!="windows")return;
     auto *host=canvas->window();
-#if QT_VERSION >= QT_VERSION_CHECK(6,9,0)
     BOOL compositing=FALSE;
-    if(SUCCEEDED(DwmIsCompositionEnabled(&compositing))&&compositing){
-        host->setWindowFlags(host->windowFlags()|Qt::ExpandedClientAreaHint|
-                             Qt::NoTitleBarBackgroundHint|Qt::CustomizeWindowHint);
-        host->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea,false);
+    if(QOperatingSystemVersion::current().microVersion()>=22621&&
+       SUCCEEDED(DwmIsCompositionEnabled(&compositing))&&compositing){
         // Request an alpha backing store before winId(). Keep a framed HWND:
         // layered windows use UpdateLayeredWindow and cannot display Mica.
-        if(QOperatingSystemVersion::current().microVersion()>=22621)
-            host->setAttribute(Qt::WA_TranslucentBackground);
-        // QWidget normalizes caption buttons to include a title. Let Qt's
-        // platform window retain its system buttons but omit the duplicate
-        // caption over our own high-DPI brand and draggable header.
-        host->winId();
-        auto *handle=host->windowHandle();
-        handle->setFlag(Qt::WindowTitleHint,false);
+        host->setAttribute(Qt::WA_TranslucentBackground);
+        const auto hwnd=reinterpret_cast<HWND>(host->winId());
+        host->setProperty("integratedCaption",true);
+        SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
     }
-#endif
     new Frame(canvas);
 }
 } // namespace fluent

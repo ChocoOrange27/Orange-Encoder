@@ -25,6 +25,9 @@ public:
     ~MainWindow() override;
     void addPaths(const QStringList &paths);
 protected:
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray &type,void *message,qintptr *result) override;
+#endif
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dragLeaveEvent(QDragLeaveEvent *event) override;

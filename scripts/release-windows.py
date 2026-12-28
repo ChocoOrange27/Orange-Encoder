@@ -104,7 +104,7 @@ def build(args, trial):
         f"-DCMAKE_PREFIX_PATH={prefix}", "-DBUILD_TESTING=ON")
     run("cmake", "--build", BUILD, "--parallel", str(args.jobs))
     run("ctest", "--test-dir", BUILD, "--output-on-failure")
-    previous = previous_setup(args.previous)
+    previous = previous_setup(args.previous) if args.test_upgrade else None
     stage = OUT / BUNDLE
     setup, portable = OUT / SETUP, OUT / ZIP
     run(PYTHON, "scripts/package.py", "--qt-root", prefix, "--engine", engine, "--build", BUILD, "--out", stage)
@@ -119,13 +119,16 @@ def build(args, trial):
         clips = smoke / "样片 01"
         run(smoke / "离线测试 环境/orange_ui_tests.exe", "-platform", "windows", native,
             clips / "海岸线 多轨.mkv", clips / "晨光.mov", clips / "竖屏无声.mp4", env=isolated(), timeout=240)
+        frame = shutil.copy2(BUILD / "orange_winframe_tests.exe", smoke / "离线测试 环境")
+        run(frame, "-platform", "windows", trial / "frame", env=isolated(), timeout=60)
         installer.result()
     run(PYTHON, "scripts/sign-update.py", setup, portable)
     run(BUILD / "orange_signature_tests.exe", setup, portable)
     probe = BUILD / "orange_winupdate_tests.exe"
     run(shutil.copy2(probe, smoke / "离线测试 环境"), "--portable", portable, env=isolated(), timeout=120)
-    run(PYTHON, "tests/windows-installer.py", "--setup", setup, "--previous", previous,
-        "--portable", stage, "--probe", probe)
+    if previous:
+        run(PYTHON, "tests/windows-installer.py", "--setup", setup, "--previous", previous,
+            "--portable", stage, "--probe", probe)
     run(PYTHON, "scripts/package-sources.py", "--out", OUT / SOURCE)
     (OUT / SUMS).write_bytes(manifest(OUT))
     log = ROOT / ".work" / f"{TAG}-tests.log"
@@ -283,12 +286,18 @@ def fetch_asset(client, name, trial):
             time.sleep(10 * (attempt+1))
 
 
-def verify_online(commit, trial):
+def verify_publication(commit, *, latest):
     release = api("releases/tags/" + TAG)
-    require(not release["draft"] and not release["prerelease"]
+    require(release["tag_name"] == TAG and not release["draft"] and not release["prerelease"]
             and api("git/ref/tags/" + TAG)["object"]["sha"] == commit, "Unexpected published revision")
     check_assets(release)
-    print("Published:", release["html_url"], flush=True)
+    if latest:
+        require(api("releases/latest")["id"] == release["id"], "Published release is not the latest release")
+    print("Verified published assets:", release["html_url"], flush=True)
+
+
+def verify_online(commit, trial):
+    verify_publication(commit, latest=False)
     # Use the shipped Qt libraries and Schannel, never the MSYS2 plug-ins.
     app = shutil.copytree(OUT / BUNDLE, trial / "app")
     client = shutil.copy2(BUILD / "orange_update_tests.exe", app)
@@ -301,21 +310,30 @@ def verify_online(commit, trial):
     print("Verified all six downloads for", TAG, flush=True)
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     msys = ROOT / ".tools/msys64"
     parser.add_argument("--msys", type=Path, default=msys if msys.is_dir() else Path("C:/msys64"))
     parser.add_argument("--engine", type=Path)
     parser.add_argument("--makensis", type=Path)
-    parser.add_argument("--previous", type=Path)
+    parser.add_argument("--test-upgrade", action="store_true", help="Also install and upgrade a prior Windows build")
+    parser.add_argument("--previous", type=Path, help="Run upgrade tests using this previous installer")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--hardware", action="store_true", help="Also require NVENC and Quick Sync")
     parser.add_argument("--rebuild-engine", action="store_true")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--publish", action="store_true", help="Push main, upload, publish and verify downloads")
-    mode.add_argument("--verify-online", action="store_true", help="Repeat download verification only")
+    mode.add_argument("--publish", action="store_true", help="Push main, publish and check the tag and asset digests")
+    mode.add_argument("--verify-online", action="store_true", help="Run full download verification for a published build")
     parser.add_argument("--resume", action="store_true", help="Use completed local build to retry publication")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    args.test_upgrade = args.test_upgrade or args.previous is not None
+    if args.test_upgrade and (args.resume or args.verify_online):
+        parser.error("Upgrade testing requires a new build")
+    return args
+
+
+def main():
+    args = parse_args()
     require(os.name == "nt" and sys.version_info >= (3, 11), "Requires Windows and Python 3.11+")
     os.chdir(ROOT)
     os.environ["PYTHONUTF8"] = "1"
@@ -352,7 +370,8 @@ def main():
             os.environ["PATH"] = str(args.msys.resolve() / "ucrt64/bin") + os.pathsep + os.environ["PATH"]
             run(BUILD / "orange_signature_tests.exe", OUT / SETUP, OUT / ZIP)
         publish(commit)
-    if args.publish or args.verify_online:
+        verify_publication(commit, latest=True)
+    if args.verify_online:
         with tempfile.TemporaryDirectory(prefix="verify-" + TAG + "-", dir=scratch) as trial:
             verify_online(commit, Path(trial))
     print("PASS:", TAG, commit, OUT)

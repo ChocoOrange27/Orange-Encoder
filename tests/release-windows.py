@@ -17,6 +17,29 @@ spec.loader.exec_module(release)
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_old_installer_is_opt_in(self):
+        self.assertFalse(release.parse_args(["--publish"]).test_upgrade)
+        self.assertTrue(release.parse_args(["--test-upgrade"]).test_upgrade)
+        self.assertTrue(release.parse_args(["--previous", "old.exe"]).test_upgrade)
+
+    def test_publication_checks_latest_without_redownloading(self):
+        data = {"tag_name": release.TAG, "id": 17, "html_url": "test",
+                "draft": False, "prerelease": False}
+        latest = {"id": 17}
+        endpoints = {"releases/tags/" + release.TAG: data, "releases/latest": latest,
+                     "git/ref/tags/" + release.TAG: {"object": {"sha": "abc"}}}
+        with patch.object(release, "api", side_effect=endpoints.__getitem__), patch.object(
+                release, "check_assets") as assets, patch.object(release, "fetch_asset") as download:
+            release.verify_publication("abc", latest=True)
+            assets.assert_called_once_with(data)
+            download.assert_not_called()
+            latest["id"] = 16
+            with self.assertRaises(RuntimeError):
+                release.verify_publication("abc", latest=True)
+            release.verify_publication("abc", latest=False)
+            with self.assertRaises(RuntimeError):
+                release.verify_publication("other", latest=False)
+
     def test_failed_portable_transfer_does_not_repeat_setup(self):
         (release.ROOT / ".work").mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=release.ROOT / ".work") as tmp:

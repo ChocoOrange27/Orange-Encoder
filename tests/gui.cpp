@@ -295,12 +295,37 @@ int main(int argc,char **argv) {
     REQUIRE(checkMacGlass(&window,true));
 #endif
     REQUIRE(oe::darkMode()&&button("深色模式")&&button("浅色模式"));
+#ifdef Q_OS_WIN
+    // A blank strip inside the settings card should share the ambient tint.
+    // Sample the complete window so that transition layers are included.
+    auto panelTone=[&](int y){
+        const auto point=runner->mapTo(&window,QPoint(8,y));
+        const auto image=window.grab(QRect(point,QSize(2,2))).toImage();
+        return image.pixelColor(0,0);
+    };
+    const QColor darkTop=panelTone(24),darkBottom=panelTone(runner->size().height()-24);
+#endif
     button("浅色模式")->click();
     REQUIRE(!oe::darkMode()&&button("浅色模式")->isChecked());
     REQUIRE(!QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
              .value("dark",true).toBool());
 #ifdef Q_OS_WIN
+    if(!oe::reduceGlassMotion()&&!oe::fluent::highContrast()){
+        const int start=panelTone(24).lightness();
+        REQUIRE(qAbs(start-darkTop.lightness())<25);
+        REQUIRE(wait([&]{
+            const int mid=panelTone(24).lightness();
+            return mid>start+12&&mid<210;
+        },600));
+    }
     wait([]{return false;},300);
+    if(!oe::fluent::highContrast()){
+        REQUIRE(panelTone(24).lightness()>darkTop.lightness()+90);
+        if(!oe::reduceTransparency()){
+            REQUIRE(darkTop!=darkBottom);
+            REQUIRE(panelTone(24)!=panelTone(runner->size().height()-24));
+        }
+    }
 #endif
     idle();cap("empty-light");
 #ifdef Q_OS_WIN
@@ -402,11 +427,19 @@ int main(int argc,char **argv) {
     REQUIRE(!window.findChild<QWidget*>("drop")->property("dragging").toBool());
     REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
 #ifdef Q_OS_WIN
-    // Once the first import transition finishes the entire reading plane,
-    // including the empty space below the last row, should be the card colour.
+    // The detailed reflection fades out on import, leaving the same calm
+    // frosted plane below the last row as the rest of the queue.
     REQUIRE(wait([&]{
         const auto image=window.grab(page).toImage();
-        return image.pixelColor(image.width()/2,image.height()-24)==cardColour;
+        const int mid=image.width()/2,y=image.height()-24;
+        if(oe::reduceTransparency())return image.pixelColor(mid,y)==cardColour;
+        if(image.pixelColor(mid,y)==welcome.pixelColor(mid,y))return false;
+        int low=255,high=0;
+        for(int x=mid-24;x<mid+24;++x){
+            const int l=image.pixelColor(x,y).lightness();
+            low=qMin(low,l);high=qMax(high,l);
+        }
+        return high-low<9&&high<120;
     },1500));
     REQUIRE(window.grab(page).toImage()!=welcome);
 #endif

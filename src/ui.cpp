@@ -49,7 +49,11 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QPen(palette().color(QPalette::PlaceholderText),1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+#ifdef Q_OS_WIN
+        p.translate(width()-18,height()/2.);
+#else
         p.translate(width()-12,height()/2.);
+#endif
         if(isChecked())p.rotate(180);
         p.drawPolyline(QPolygonF{{-4.,-2.},{0.,2.},{4.,-2.}});
     }
@@ -242,17 +246,32 @@ QWidget *themeControl(){
         modes->add(item,id);
         item->setChecked(id==int(darkMode()));
     }
+#ifdef Q_OS_WIN
+    // Keep the settings object alive so pressing a theme button doesn't wait
+    // for a synchronous INI flush on the UI thread.
+    auto *settings=new QSettings(QSettings::IniFormat,QSettings::UserScope,
+                                 "Orange Encoder","Appearance",modes);
+    QObject::connect(modes->group,&QButtonGroup::idClicked,modes,[settings](int id){
+        if(bool(id)==darkMode())return;
+        setDarkMode(bool(id));
+        settings->setValue("dark",darkMode());
+    });
+#else
     QObject::connect(modes->group,&QButtonGroup::idClicked,modes,[](int id){
         if(bool(id)==darkMode())return;
         setDarkMode(bool(id));
         QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Appearance")
             .setValue("dark",darkMode());
     });
+#endif
     return modes;
 }
 
 void setDarkMode(bool dark){
     auto &app=*qApp;
+#ifdef Q_OS_WIN
+    if(app.property("dark").isValid()&&dark!=darkMode())fluent::beginThemeTransition();
+#endif
     app.setProperty("dark",dark);
 #if QT_VERSION >= QT_VERSION_CHECK(6,8,0)
     auto scheme=dark?Qt::ColorScheme::Dark:Qt::ColorScheme::Light;

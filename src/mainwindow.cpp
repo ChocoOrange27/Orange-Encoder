@@ -81,17 +81,8 @@ protected:
 #endif
 class Header final : public QFrame {
 protected:
-#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
-    void mouseDoubleClickEvent(QMouseEvent *event) override {
-        if(event->button()==Qt::LeftButton&&(window()->windowFlags()&Qt::ExpandedClientAreaHint)){
-            if(window()->isMaximized())window()->showNormal();else window()->showMaximized();
-            return;
-        }
-        QFrame::mouseDoubleClickEvent(event);
-    }
-#endif
     void mousePressEvent(QMouseEvent *event) override {
-#if (defined(Q_OS_MACOS) || defined(Q_OS_WIN)) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
         // Buttons handle their own presses. Drag from the unused title area.
         if(event->button()==Qt::LeftButton&&(window()->windowFlags()&Qt::ExpandedClientAreaHint)
             &&window()->windowHandle()->startSystemMove())return;
@@ -270,9 +261,14 @@ void MainWindow::setup(){
         bar->setContentsMargins(75,5,1,10);
         move(screen()->availableGeometry().center()-rect().center());
     }
-#elif defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6,9,0)
-    if(windowFlags()&Qt::ExpandedClientAreaHint)
-        bar->setContentsMargins(16,5,150,5);
+#elif defined(Q_OS_WIN)
+    if(property("integratedCaption").toBool()){
+        // The system caption buttons are sized in native pixels, even if
+        // Qt is using an additional application-specific scale factor.
+        const auto hwnd=reinterpret_cast<HWND>(winId());
+        const int buttons=qCeil(3*46.*GetDpiForWindow(hwnd)/(96.*devicePixelRatioF()));
+        bar->setContentsMargins(16,7,buttons+12,7);
+    }
 #endif
 #ifdef Q_OS_WIN
     auto *logo=text("");logo->setPixmap(brandIcon().pixmap(QSize(22,22),devicePixelRatioF()));

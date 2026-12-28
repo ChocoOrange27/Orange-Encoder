@@ -264,17 +264,27 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     content->addWidget(hint);
 #ifdef Q_OS_WIN
     auto *sections=new QVBoxLayout;
-    sections->setSpacing(0);
+    sections->setSpacing(6);
     content->addLayout(sections);
 #else
     auto *sections=content;
 #endif
     auto section=[&](const QString &title,const QString &glyph,QWidget *part){
+#ifdef Q_OS_WIN
+        auto *group=new QFrame;
+        group->setObjectName("expander");
+        auto *rows=new QVBoxLayout(group);
+        rows->setContentsMargins(0,0,0,0);
+        rows->setSpacing(0);
+        sections->addWidget(group);
+#else
         sections->addWidget(rule());
+        auto *rows=sections;
+#endif
         auto *toggle=button(title,"section",glyph);
         toggle->setCheckable(true);
-        sections->addWidget(toggle);
-        sections->addWidget(part);part->hide();
+        rows->addWidget(toggle);
+        rows->addWidget(part);part->hide();
         connect(toggle,&QPushButton::toggled,this,[this,part,toggle](bool on){
             part->setVisible(on);
             if(on)QTimer::singleShot(0,this,[this,part,toggle]{
@@ -288,7 +298,7 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
         });
         auto *layout=new QVBoxLayout(part);
 #ifdef Q_OS_WIN
-        layout->setContentsMargins(0,6,0,14);layout->setSpacing(10);
+        layout->setContentsMargins(10,8,10,12);layout->setSpacing(10);
 #else
         layout->setContentsMargins(0,0,0,4);layout->setSpacing(12);
 #endif

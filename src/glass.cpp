@@ -303,8 +303,9 @@ void Segments::paintEvent(QPaintEvent *) {
 #ifdef Q_OS_WIN
     p.setPen(Qt::NoPen);
     if(compact){
-        p.setBrush(fluent::control());
-        p.drawRoundedRect(current,4,4);
+        p.setBrush(reduceTransparency()?fluent::control():
+                   darkMode()?QColor(242,247,255,31):QColor(255,255,255,172));
+        p.drawRoundedRect(current,6,6);
     }
     const qreal span=compact?14:24;
     p.setBrush(fluent::highContrast()?fluent::text():fluent::accent());
