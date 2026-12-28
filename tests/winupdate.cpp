@@ -48,7 +48,8 @@ int main(int argc,char **argv){
             if(label->text().contains(text))return true;
         return false;
     };
-    REQUIRE(hasText(installed?"Windows · 安装版":"Windows · 便携版"));
+    REQUIRE(hasText("当前版本 " OE_VERSION));
+    REQUIRE(hasText(installed?"Windows 安装版":"Windows 便携版"));
     emit client->checked(release);
     indicator->click();
     auto *limit=dialog->findChild<QComboBox*>("downloadConnections");
