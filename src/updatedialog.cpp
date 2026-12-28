@@ -78,6 +78,30 @@ public:
         bar->setFixedHeight(5);
         bar->hide();
         body->addWidget(rule());
+        auto *limits=new QHBoxLayout;
+        auto *caption=text("下载并发上限");
+        connections=combo();
+        connections->setObjectName("downloadConnections");
+        connections->setFixedWidth(138);
+        connections->setAccessibleName(caption->text());
+        caption->setBuddy(connections);
+        const QString hint="实际并发数取决于文件大小和服务器支持。网络不稳定时可选择单路下载。";
+        connections->setToolTip(hint);
+        connections->setAccessibleDescription(hint);
+        connections->addItem("单路下载",1);
+        connections->addItem("4 路",4);
+        connections->addItem("8 路（默认）",8);
+        connections->addItem("16 路",16);
+        connections->addItem("32 路",32);
+        const int saved=connections->findData(settings.value("downloadConnections",8).toString().toInt());
+        connections->setCurrentIndex(saved>=0?saved:connections->findData(8));
+        connect(connections,&QComboBox::currentIndexChanged,this,[this](int index){
+            if(index>=0)settings.setValue("downloadConnections",connections->currentData());
+        });
+        limits->addWidget(caption);
+        limits->addStretch();
+        limits->addWidget(connections);
+        body->addLayout(limits);
         auto *automatic=new QCheckBox("启动时自动检查更新");
         automatic->setChecked(settings.value("automatic",false).toBool());
         auto *description=text("每天最多自动查询一次 GitHub。下载和安装都需你确认。","muted");
@@ -125,9 +149,27 @@ public:
             temp.reset();
             display(Idle,state==Checking?"检查失败":"下载失败",message,"重试");
         });
+        // Count the whole transfer, not the latest individual range. Sampling
+        // on a timer also clears a stale speed when the network stalls.
+        connect(&speedTimer,&QTimer::timeout,this,[this]{
+            if(state!=Downloading)return;
+            const auto elapsed=sampleClock.restart();
+            if(elapsed<=0)return;
+            const auto rate=qMax<qint64>(0,received-sampled)*1000/elapsed;
+            sampled=received;
+            showTransfer(sizeLabel(rate)+"/s");
+        });
+        connect(&client,&UpdateClient::transferMode,this,[this](int count){
+            if(state!=Downloading)return;
+            mode=count>1?QString("最多 %1 路并行").arg(count):QString("单路下载");
+            received=sampled=0;
+            bar->setRange(0,int(release.size));
+            sampleClock.start();
+            speedTimer.start(500);
+            showTransfer("测速中…");
+        });
         connect(&client,&UpdateClient::progress,this,[this](qint64 bytes){
-            bar->setRange(0,int(release.size));bar->setValue(int(bytes));
-            detail->setText(sizeLabel(bytes)+"  /  "+sizeLabel(release.size)+"   ·   可以关闭此窗口继续下载。");
+            if(state==Downloading)received=bytes;
         });
         connect(&client,&UpdateClient::downloaded,this,&UpdateDialog::prepare);
         auto *startup=new QTimer(this);
@@ -151,7 +193,13 @@ public:
     }
 private:
     enum State { Idle,Checking,Available,Downloading,Preparing,Ready,Save };
+    void showTransfer(const QString &speed){
+        bar->setValue(int(received));
+        detail->setText(sizeLabel(received)+"  /  "+sizeLabel(release.size)+"    ·    "+speed+
+                        "\n"+mode+"    ·    关闭窗口后仍会继续下载。");
+    }
     void display(State next,const QString &heading,const QString &message,const QString &action){
+        speedTimer.stop();
         state=next;
         title->setText(heading);
         detail->setText(message);
@@ -159,6 +207,7 @@ private:
         bar->setRange(0,0);
         primary->setText(action);
         primary->setEnabled(next!=Preparing);
+        connections->setEnabled(next!=Downloading&&next!=Preparing);
         refresh->setVisible(next==Available||next==Ready||next==Save);
         QString label="检查更新";
         if(next==Available)label="更新至 "+release.version;
@@ -198,6 +247,7 @@ private:
             if(!temp->isValid()){detail->setText("无法创建下载目录，请检查磁盘空间和权限。");break;}
             path=temp->filePath(release.fileName);
             display(Downloading,"正在下载 "+release.version,"正在验证发布签名…","取消下载");
+            client.setMaxConnections(connections->currentData().toInt());
             client.download(release,path);
             break;
         case Downloading:
@@ -296,8 +346,13 @@ private:
         qApp->quit();
     }
     QPushButton *indicator,*primary,*refresh;
+    QComboBox *connections;
     QLabel *title,*detail;
     QProgressBar *bar;
+    QTimer speedTimer;
+    QElapsedTimer sampleClock;
+    qint64 received=0,sampled=0;
+    QString mode;
     std::function<bool()> busy;
     QSettings settings{QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates"};
     State state=Idle;

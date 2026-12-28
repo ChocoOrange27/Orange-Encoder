@@ -2,9 +2,8 @@
 #pragma once
 #include <QCryptographicHash>
 #include <QNetworkAccessManager>
-#include <QSaveFile>
+#include <QThread>
 #include <QUrl>
-#include <memory>
 
 namespace oe {
 enum class UpdatePackage { Mac, WindowsSetup, WindowsPortable };
@@ -22,24 +21,29 @@ struct Release {
 // releases are visible, but can never enter the download/install path.
 Release selectRelease(const QByteArray &json,UpdatePackage package,const QString &installed,QString &error);
 
+class PackageDownload;
 class UpdateClient final : public QObject {
     Q_OBJECT
 public:
     explicit UpdateClient(QObject *parent=nullptr,QNetworkAccessManager *manager=nullptr);
     ~UpdateClient() override;
     void check(UpdatePackage package,const QString &installed);
+    void setMaxConnections(int count){maxConnections=qBound(1,count,32);}
     void download(const Release &release,const QString &destination);
     void cancel();
 signals:
     void checked(const oe::Release &release);
+    void transferMode(int connections);
     void progress(qint64 bytes);
     void downloaded();
     void failed(const QString &message);
 private:
-    enum class Request { Feed, Signature, Package };
+    enum class Request { Feed, Signature };
     void get(Request request,const QUrl &url);
     void receive();
     void finish();
+    void startPackage();
+    void stopPackage();
     void fail(const QString &message);
     QNetworkAccessManager *network;
     QNetworkReply *reply=nullptr;
@@ -48,7 +52,10 @@ private:
     UpdatePackage package=UpdatePackage::Mac;
     QString installed,destination;
     Release release;
-    std::unique_ptr<QSaveFile> file;
-    QCryptographicHash hash{QCryptographicHash::Sha256};
+    int maxConnections=8;
+    bool injected=false;
+    PackageDownload *transfer=nullptr;
+    quint64 generation=0;
+    QThread worker;
 };
 } // namespace oe

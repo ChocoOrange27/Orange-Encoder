@@ -154,6 +154,9 @@ int main(int argc,char **argv) {
     REQUIRE(control&&updates&&client&&!updates->isVisible());
     auto *automatic=updates->findChild<QCheckBox*>();
     REQUIRE(automatic&&!automatic->isChecked());
+    auto *limit=updates->findChild<QComboBox*>("downloadConnections");
+    REQUIRE(limit&&limit->currentData().toInt()==8&&limit->count()==5);
+    for(int n:{1,4,8,16,32})REQUIRE(limit->findData(n)>=0);
     auto *startup=updates->findChild<QTimer*>("startupUpdate");
     REQUIRE(startup&&startup->isSingleShot());
     startup->start(0);
@@ -168,6 +171,9 @@ int main(int argc,char **argv) {
     REQUIRE(QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates")
         .value("automatic").toBool());
     REQUIRE(updates->grab().save(scratch.filePath("update.png")));
+    limit->setCurrentIndex(limit->findData(32));
+    REQUIRE(QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Updates")
+            .value("downloadConnections").toInt()==32);
     automatic->click();
     emit client->checked({});
     REQUIRE(button("重新检查")&&control->text()=="检查更新");
@@ -188,6 +194,10 @@ int main(int argc,char **argv) {
         REQUIRE(timer&&timer->isActive());
         auto *action=dialog->findChild<QPushButton*>("primary");
         REQUIRE(action);
+        auto *saved=dialog->findChild<QComboBox*>("downloadConnections");
+        auto *transport=dialog->findChild<oe::UpdateClient*>();
+        auto *info=dialog->findChild<QLabel*>("help");
+        REQUIRE(saved&&saved->currentData().toInt()==32&&transport&&info);
         timer->start(0);
         REQUIRE(wait([&]{return network.requests==1;}));
         REQUIRE(!dialog->isVisible()&&network.current->url().host()=="api.github.com");
@@ -208,19 +218,29 @@ int main(int argc,char **argv) {
         name+="macos-arm64.dmg";
 #endif
         QByteArray feed=R"([{"tag_name":"v99.0.1","draft":false,"prerelease":false,"assets":[
-            {"name":"PACKAGE","size":20,"state":"uploaded","digest":"sha256:HASH"},
+            {"name":"PACKAGE","size":47334731,"state":"uploaded","digest":"sha256:HASH"},
             {"name":"PACKAGE.sig","state":"uploaded","size":384}]}])";
         feed.replace("PACKAGE",name).replace("HASH",QByteArray(64,'a'));
         network.current->finish(feed);
         REQUIRE(network.requests==3&&action->text()=="下载更新");
         action->click();
         REQUIRE(network.requests==4&&network.current->url().fileName()==QString::fromLatin1(name)+".sig");
+        REQUIRE(!saved->isEnabled());
+        // Drive the transfer labels without issuing any real network requests.
+        emit transport->transferMode(32);
+        emit transport->progress(17500000);
+        REQUIRE(wait([&]{return info->text().contains("32 路并行")&&info->text().contains("/s")
+            &&info->text().contains("17.50 MB");},2000));
+        REQUIRE(dialog->grab().save(scratch.filePath("update-parallel.png")));
+        emit transport->transferMode(1);
+        emit transport->progress(0);
+        REQUIRE(info->text().contains("单路下载"));
         dialog->close();
         REQUIRE(!network.current->aborted&&!dialog->isVisible()&&indicator->text()=="正在下载");
         indicator->click();
         REQUIRE(action->text()=="取消下载");
         action->click();
-        REQUIRE(network.current->aborted&&action->text()=="下载更新");
+        REQUIRE(network.current->aborted&&action->text()=="下载更新"&&saved->isEnabled());
         action->click();
         network.current->finish(QByteArray(384,'x'));
         REQUIRE(network.requests==5&&action->text()=="重试");

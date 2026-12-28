@@ -49,6 +49,12 @@ int liveWindows(const QString &from,const QString &expected,const QDir &out,cons
     REQUIRE(!from.isEmpty()&&!expected.isEmpty()&&QDir().mkpath(out.absolutePath()));
     qInfo()<<"TLS backend:"<<QSslSocket::activeBackend();
     UpdateClient client;
+    if(qEnvironmentVariableIsSet("ORANGE_TEST_CONNECTIONS")){
+        const int limit=qEnvironmentVariableIntValue("ORANGE_TEST_CONNECTIONS");
+        REQUIRE(limit==1||limit==4||limit==8||limit==16||limit==32);
+        client.setMaxConnections(limit);
+    }
+    QObject::connect(&client,&UpdateClient::transferMode,[](int n){qInfo()<<"Package connection limit:"<<n;});
     UpdatePackage package=kind=="portable"?UpdatePackage::WindowsPortable:UpdatePackage::WindowsSetup;
     Release release;
     bool checkingCurrent=false;

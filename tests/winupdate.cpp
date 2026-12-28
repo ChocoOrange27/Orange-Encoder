@@ -4,6 +4,7 @@
 #include "updatedialog.h"
 #include "winupdate.h"
 #include <QApplication>
+#include <QComboBox>
 #include <QDialog>
 #include <QFileInfo>
 #include <QLabel>
@@ -50,17 +51,43 @@ int main(int argc,char **argv){
     REQUIRE(hasText(installed?"Windows · 安装版":"Windows · 便携版"));
     emit client->checked(release);
     indicator->click();
+    auto *limit=dialog->findChild<QComboBox*>("downloadConnections");
+    REQUIRE(limit&&limit->findData(32)>=0);
+    limit->setCurrentIndex(limit->findData(32));
     REQUIRE(action->text()=="下载更新");
     action->click();
     REQUIRE(network.requests==1&&network.current->url().fileName()==release.fileName+".sig");
     network.current->finish(signature.readAll());
     REQUIRE(network.requests==2&&network.current->url()==release.downloadUrl());
-    while(!payload.atEnd()){
-        const auto data=payload.read(128*1024);
-        REQUIRE(!data.isEmpty());
-        network.current->chunk(data);
+    // Serve the real signed package in reverse batches. This exercises the
+    // same dialog, signature, attachment and commit paths as a network update.
+    REQUIRE(!limit->isEnabled());
+    auto sendHeaders=[&](test::Reply *reply){
+        const auto bytes=reply->request().rawHeader("Range");
+        reply->headers(206,"bytes "+bytes.mid(6)+"/"+QByteArray::number(release.size));
+    };
+    sendHeaders(network.current);
+    REQUIRE(network.pending().size()==32&&hasText("32 路并行"));
+    qint64 delivered=0;
+    while(!network.pending().isEmpty()){
+        const auto active=network.pending();
+        REQUIRE(active.size()<=32);
+        for(auto it=active.crbegin();it!=active.crend();++it){
+            auto *reply=*it;
+            const auto bytes=reply->request().rawHeader("Range");
+            const auto range=bytes.mid(6).split('-');
+            REQUIRE(bytes.startsWith("bytes=")&&range.size()==2);
+            const qint64 offset=range.first().toLongLong(),end=range.last().toLongLong();
+            REQUIRE(offset>=0&&offset<=end&&end<release.size&&payload.seek(offset));
+            if(!reply->hasRawHeader("Content-Range"))sendHeaders(reply);
+            const auto data=payload.read(end-offset+1);
+            REQUIRE(data.size()==end-offset+1);
+            delivered+=data.size();
+            REQUIRE(delivered<=release.size);
+            reply->finish(data);
+        }
     }
-    network.current->finish({});
+    REQUIRE(delivered==release.size&&limit->isEnabled());
     if(!hasText(installed?"已就绪":"手动安装")){
         for(const auto *label:dialog->findChildren<QLabel*>())qCritical()<<label->text();
         return 1;

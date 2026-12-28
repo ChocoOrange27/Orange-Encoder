@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "updateclient.h"
 #include "updatesignature.h"
+#include "packagedownload.h"
+#include "updatenetwork.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -21,12 +23,6 @@ QString suffix(UpdatePackage package){
     case UpdatePackage::WindowsPortable:return "windows-x64.zip";
     }
     return {};
-}
-bool trustedRedirect(const QUrl &url){
-    const auto host=url.host();
-    return url.scheme()=="https" && url.port(443)==443 && url.userInfo().isEmpty()
-        && (host=="github.com" || host=="api.github.com" || host=="release-assets.githubusercontent.com"
-            || host=="objects.githubusercontent.com");
 }
 }
 QUrl Release::page() const {return QUrl(version.isEmpty()?repo:repo+"/tag/v"+version);}
@@ -80,7 +76,7 @@ Release selectRelease(const QByteArray &json,UpdatePackage package,const QString
 }
 
 UpdateClient::UpdateClient(QObject *parent,QNetworkAccessManager *manager)
-    :QObject(parent),network(manager){}
+    :QObject(parent),network(manager),injected(manager!=nullptr){}
 UpdateClient::~UpdateClient(){cancel();}
 void UpdateClient::cancel(){
     if(auto *r=std::exchange(reply,nullptr)){
@@ -88,7 +84,7 @@ void UpdateClient::cancel(){
         r->abort();
         r->deleteLater();
     }
-    file.reset();
+    stopPackage();
     data.clear();
 }
 void UpdateClient::fail(const QString &message){
@@ -112,18 +108,12 @@ void UpdateClient::get(Request kind,const QUrl &url){
     if(!network)network=new QNetworkAccessManager(this);
     request=kind;
     data.clear();
-    QNetworkRequest req(url);
-    req.setRawHeader("User-Agent","Orange-Encoder-Updater");
+    auto req=updates::request(url,15000);
     if(kind==Request::Feed)req.setRawHeader("Cache-Control","no-cache");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::UserVerifiedRedirectPolicy);
-    req.setAttribute(QNetworkRequest::CookieLoadControlAttribute,QNetworkRequest::Manual);
-    req.setAttribute(QNetworkRequest::CookieSaveControlAttribute,QNetworkRequest::Manual);
-    req.setMaximumRedirectsAllowed(5);
-    req.setTransferTimeout(kind==Request::Package?30000:15000);
     reply=network->get(req);
     reply->setReadBufferSize(256*1024);
     connect(reply,&QNetworkReply::redirected,this,[this](const QUrl &next){
-        if(trustedRedirect(next))reply->redirectAllowed();
+        if(updates::trustedRedirect(next))reply->redirectAllowed();
         else fail("更新地址不受信任，已停止下载。");
     });
     connect(reply,&QIODevice::readyRead,this,&UpdateClient::receive);
@@ -131,40 +121,20 @@ void UpdateClient::get(Request kind,const QUrl &url){
 }
 void UpdateClient::receive(){
     const auto chunk=reply->readAll();
-    if(request!=Request::Package){
-        if(data.size()+chunk.size()>(request==Request::Feed?maxFeed:signatureSize)){
-            fail("发布信息大小异常，已停止下载。");return;
-        }
-        data+=chunk;
-        return;
+    if(data.size()+chunk.size()>(request==Request::Feed?maxFeed:signatureSize)){
+        fail("发布信息大小异常，已停止下载。");return;
     }
-    if(file->pos()+chunk.size()>release.size){
-        fail("安装包超出预期大小，已停止下载。");return;
-    }
-    if(file->write(chunk)!=chunk.size()){
-        fail("无法保存安装包，请检查可用磁盘空间。");return;
-    }
-    hash.addData(chunk);
-    emit progress(file->pos());
+    data+=chunk;
 }
 void UpdateClient::finish(){
     auto *completed=reply;
     const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if(reply->error()!=QNetworkReply::NoError||status!=200){
-        if(status==403||status==429)fail("GitHub 暂时限制了请求，请稍后再试。");
-        else if(request!=Request::Feed&&(reply->error()==QNetworkReply::ConnectionRefusedError||
-                                        reply->error()==QNetworkReply::HostNotFoundError))
-            fail("无法连接 GitHub 附件服务。请检查网络、代理和 hosts 中的 release-assets.githubusercontent.com 设置后重试。");
-        else if(status&&status!=200)fail(QString("GitHub 返回 HTTP %1，请稍后重试。").arg(status));
-        else if(reply->error()==QNetworkReply::SslHandshakeFailedError)
-            fail("无法建立与 GitHub 的安全连接，请检查系统时间、网络和证书。");
-        else if(reply->error()==QNetworkReply::TimeoutError||reply->error()==QNetworkReply::OperationCanceledError)
-            fail("连接 GitHub 超时，请检查网络后重试。");
-        else fail("连接 GitHub 失败或下载中断，请检查网络后重试。");
+        fail(updates::error(reply,request==Request::Feed));
         return;
     }
     if(reply->bytesAvailable())receive();
-    // A progress/error handler may already have cancelled or started a retry.
+    // A failure handler may already have cancelled or started a retry.
     if(reply!=completed)return;
     reply->disconnect(this);
     std::exchange(reply,nullptr)->deleteLater();
@@ -173,23 +143,56 @@ void UpdateClient::finish(){
         const auto update=selectRelease(data,package,installed,error);
         if(error.isEmpty())emit checked(update);
         else fail(error);
-    }else if(request==Request::Signature){
+    }else{
         if(!verifyUpdateSignature(release.fileName,release.sha256,data)){
             fail("发布签名校验失败，已停止下载。");return;
         }
-        file=std::make_unique<QSaveFile>(destination);
-        if(!file->open(QIODevice::WriteOnly)){
-            fail("无法创建下载文件，请检查可用磁盘空间。");return;
-        }
-        hash.reset();
-        get(Request::Package,release.downloadUrl());
-    }else{
-        if(file->pos()!=release.size||hash.result()!=release.sha256){
-            fail("安装包不完整或校验失败，已丢弃本次下载。");return;
-        }
-        if(!file->commit()){fail("无法保存安装包，请检查可用磁盘空间。");return;}
-        file.reset();
+        startPackage();
+    }
+}
+void UpdateClient::startPackage(){
+    // Injected managers must stay on their owner's thread. In production the
+    // HTTP pools, hashing and ordered writes all live off the UI thread.
+    auto *job=new PackageDownload(injected?network:nullptr);
+    transfer=job;
+    job->setMaxConnections(maxConnections);
+    const auto id=++generation;
+    connect(job,&PackageDownload::transferMode,this,[this,id](int count){
+        if(id==generation)emit transferMode(count);
+    });
+    connect(job,&PackageDownload::progress,this,[this,id](qint64 bytes){
+        if(id==generation)emit progress(bytes);
+    });
+    connect(job,&PackageDownload::failed,this,[this,id](const QString &error){
+        if(id==generation)fail(error);
+    });
+    connect(job,&PackageDownload::downloaded,this,[this,id]{
+        if(id!=generation)return;
+        stopPackage();
         emit downloaded();
+    });
+    if(injected){
+        job->start(release,destination);
+        return;
+    }
+    job->moveToThread(&worker);
+    connect(&worker,&QThread::finished,job,&QObject::deleteLater);
+    connect(&worker,&QThread::started,job,[job,update=release,path=destination]{
+        job->start(update,path);
+    },Qt::QueuedConnection);
+    worker.start();
+}
+void UpdateClient::stopPackage(){
+    if(!transfer)return;
+    ++generation; // Discard queued notifications from a cancelled transfer.
+    auto *job=std::exchange(transfer,nullptr);
+    if(injected){
+        job->cancel();
+        job->deleteLater();
+    }else{
+        // Release the staging file before the dialog clears its temporary directory.
+        worker.quit();
+        worker.wait();
     }
 }
 } // namespace oe
