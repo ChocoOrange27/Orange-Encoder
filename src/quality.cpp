@@ -106,30 +106,46 @@ void QualitySlider::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     if(!isEnabled())p.setOpacity(.5);
-    constexpr qreal y=18;
-    const QPointF center(knob,y);
+    const auto rail=fluent::strokeRect(p,QRectF(start-2,16,span+4,4),0);
+    const qreal half=rail.height()*.5;
+    const QPointF center(knob,rail.center().y());
     const bool contrast=fluent::highContrast(),dark=darkMode();
     const QColor idle=contrast?fluent::text():dark?QColor(255,255,255,61):QColor(0,0,0,51);
-    p.setPen(QPen(idle,4,Qt::SolidLine,Qt::RoundCap));
-    p.drawLine(QPointF(start,y),QPointF(start+span,y));
-    p.setPen(QPen(fluent::accent(),4,Qt::SolidLine,Qt::RoundCap));
-    if(step>0)p.drawLine(QPointF(start,y),center);
-
     p.setPen(Qt::NoPen);
+    // Meet the two colours behind the thumb so the exposed rounded ends
+    // are never painted twice. Keep the moving x coordinate continuous.
+    if(step<4){
+        auto rest=rail;
+        rest.setLeft(qMax(rail.left(),knob-half));
+        p.setBrush(idle);p.drawRoundedRect(rest,half,half);
+    }
+    if(step>0){
+        auto active=rail;
+        active.setRight(qMin(rail.right(),knob+half));
+        p.setBrush(fluent::accent());p.drawRoundedRect(active,half,half);
+    }
     QColor passed=fluent::accent();
     if(!contrast)passed.setAlpha(184);
     const QColor tick=contrast?fluent::text():dark?QColor(255,255,255,56):QColor(0,0,0,56);
+    // Use the same number of physical pixels for all five tick marks,
+    // including at 125% where two logical pixels span two and a half.
+    const auto scale=p.device()->devicePixelRatioF();
+    const qreal tickWidth=qRound(2*scale)/scale;
     for(int i=0;i<=4;++i){
         p.setBrush(i<=value()?passed:tick);
-        p.drawRoundedRect(QRectF(start+span*i/4-1,32,2,5),1,1);
+        const auto mark=fluent::strokeRect(p,QRectF(start+span*i/4-tickWidth*.5,32,tickWidth,5),0);
+        p.drawRoundedRect(mark,mark.width()*.5,mark.width()*.5);
     }
     // The 20 px outer ring stays fixed. Only the inner dot changes size.
     const qreal press=qBound(0.,response.press(),1.);
     const qreal radius=(6.+response.hover())*(1.-press)+4.75*press;
     if(!contrast){
-        p.setBrush(QColor(0,0,0,17));
-        for(int i=0;i<4;++i)
-            p.drawEllipse(center+QPointF(0,1),10.+i*.75,10.+i*.75);
+        const QPointF drop=center+QPointF(0,1);
+        QRadialGradient shadow(drop,12.5);
+        shadow.setColorAt(.72,QColor(0,0,0,65));
+        shadow.setColorAt(1,QColor(0,0,0,0));
+        p.setBrush(shadow);
+        p.drawEllipse(drop,12.5,12.5);
     }
     p.setBrush(contrast?fluent::control():QColor(dark?"#3d3d3d":"#ffffff"));
     p.setPen(QPen(contrast?fluent::text():dark?QColor(255,255,255,41):QColor(0,0,0,41),1));

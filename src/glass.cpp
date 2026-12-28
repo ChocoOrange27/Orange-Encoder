@@ -306,38 +306,46 @@ void Segments::paintEvent(QPaintEvent *) {
     if(!moving)current=checked->geometry();
 #ifdef Q_OS_WIN
     const bool solid=reduceTransparency(),contrast=fluent::highContrast(),dark=darkMode();
+    // A resize or a newly visible scrollbar may move the target in flight.
+    // Never paint the old endpoint over the edge of the new track.
+    const QRectF target=checked->geometry();
+    const bool sliding=moving&&motion.endValue().toRectF()==target;
+    if(!sliding)current=target;
+    const auto active=sliding?current:fluent::strokeRect(p,current,0);
     p.setPen(Qt::NoPen);
     if(compact){
         p.setBrush(solid?fluent::control():
                    dark?QColor(255,255,255,24):QColor(Qt::white));
-        p.drawRoundedRect(current,6,6);
+        p.drawRoundedRect(active,6,6);
     }else{
         const auto stroke=contrast?fluent::text():fluent::line();
         p.setPen(QPen(stroke,1));
         p.setBrush(solid?fluent::base():QColor(0,0,0,dark?61:12));
-        p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),6,6);
+        const auto track=fluent::strokeRect(p,rect());
+        p.drawRoundedRect(track,5.5,5.5);
         // The shallow shadow falls outside the translucent selection surface.
-        const QRectF pill=current.adjusted(.5,.5,-.5,-.5);
+        const QRectF pill=active.adjusted(.5,.5,-.5,-.5);
         if(!solid&&!contrast){
             p.save();
             QPainterPath outside;
-            outside.addRect(rect());outside.addRoundedRect(pill,4,4);
+            outside.addRoundedRect(track.adjusted(.5,.5,-.5,-.5),5,5);
+            outside.addRoundedRect(active,4,4);
             p.setClipPath(outside,Qt::IntersectClip);
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(0,0,0,dark?23:8));
             for(int i=0;i<3;++i)
-                p.drawRoundedRect(pill.adjusted(-i,1-i,i,1+i),4+i,4+i);
+                p.drawRoundedRect(pill.adjusted(-i,1-i,i,1+i),3.5+i,3.5+i);
             p.restore();
         }
         p.setPen(QPen(contrast?stroke:dark?QColor(255,255,255,28):QColor(0,0,0,22),1));
         p.setBrush(solid?fluent::control():dark?QColor(255,255,255,24):QColor(Qt::white));
-        p.drawRoundedRect(pill,4,4);
+        p.drawRoundedRect(pill,3.5,3.5);
     }
     p.setPen(Qt::NoPen);
     p.setBrush(contrast?fluent::text():fluent::accent());
     const qreal span=compact?14:16;
-    p.drawRoundedRect(QRectF(current.center().x()-span/2,compact?height()-3:current.bottom()-4,
-                              span,compact?3:2),1,1);
+    const QRectF indicator(active.center().x()-span/2,compact?height()-3:active.bottom()-4,span,compact?3:2);
+    p.drawRoundedRect(sliding?indicator:fluent::strokeRect(p,indicator,0),1,1);
 #else
     // Stretch along the direction of travel and recover as the lens settles.
     qreal stretch=moving?qSin(3.141592653589793*motion.currentTime()/motion.duration())*(compact?3.:7.):0.;

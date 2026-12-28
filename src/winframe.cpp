@@ -112,8 +112,14 @@ private:
             const BOOL dark=darkMode()&&!effects().contrast;
             if(captionDark!=bool(dark)){
                 captionDark=dark;
-                DwmSetWindowAttribute(reinterpret_cast<HWND>(host->internalWinId()),
-                                      immersiveDark,&dark,sizeof(dark));
+                // Do not start the native Mica fade while Qt is still
+                // restyling the widget tree. Queue behind the new frame.
+                QTimer::singleShot(0,this,[this]{
+                    if(!host->internalWinId())return;
+                    const BOOL latest=captionDark;
+                    DwmSetWindowAttribute(reinterpret_cast<HWND>(host->internalWinId()),
+                                          immersiveDark,&latest,sizeof(latest));
+                });
             }
         }
         return false;

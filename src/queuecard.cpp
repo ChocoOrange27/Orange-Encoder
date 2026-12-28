@@ -63,6 +63,8 @@ void VersionRow::resizeEvent(QResizeEvent *event){
 }
 
 namespace {
+constexpr qreal cardRadius=8;
+
 // Clip the fill to the card's bottom corners without resizing the card or
 // changing the scroll position every time the next output starts.
 class ClipProgress final : public QProgressBar {
@@ -77,13 +79,37 @@ public:
     void paintEvent(QPaintEvent *) override{
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        // Use the exact same inset as the owner, including its subpixel
+        // offset. A separate rounded rectangle can cover the card outline.
+        const auto owner=QRectF(parentWidget()->rect()).translated(-x(),-y());
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(0,-16,width(),height()+16),8,8);
+        clip.addRoundedRect(strokeRect(p,owner,2),cardRadius-1,cardRadius-1);
         p.setClipPath(clip);
-        p.fillRect(rect(),line());
+        const auto track=strokeRect(p,rect(),0);
+        p.fillRect(track,line());
+        if(value()<=minimum())return;
+        const auto radius=track.height()*.5;
+        auto fill=track;
+        fill.setRight(track.left()+track.width()*(value()-minimum())/(maximum()-minimum()));
+        fill.setLeft(track.left()-radius);
         p.setPen(Qt::NoPen);
         p.setBrush(accent());
-        p.drawRoundedRect(QRectF(0,0,width()*value()/100.,height()),1.5,1.5);
+        p.drawRoundedRect(fill,radius,radius);
+    }
+};
+
+class NoticeBar final : public QFrame {
+    void paintEvent(QPaintEvent *) override{
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const bool warning=property("warning").toBool(),dark=darkMode(),contrast=highContrast();
+        QColor edge=warning?danger():success();
+        QColor fill=dark?edge:QColor(warning?"#fde7e9":"#dff6dd");
+        edge.setAlpha(warning?(dark?64:56):(dark?61:56));
+        if(dark)fill.setAlpha(31);
+        p.setPen(QPen(contrast?text():edge,1));
+        p.setBrush(contrast?base():fill);
+        p.drawRoundedRect(strokeRect(p,rect()),5.5,5.5);
     }
 };
 
@@ -127,27 +153,35 @@ void ClipCard::setProgress(int percent){
 }
 void ClipCard::resizeEvent(QResizeEvent *event){
     QFrame::resizeEvent(event);
-    if(progress)progress->setGeometry(0,height()-3,width(),3);
+    if(progress)progress->setGeometry(1,height()-4,width()-2,3);
 }
 void ClipCard::paintEvent(QPaintEvent *){
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const auto bounds=QRectF(rect()).adjusted(.5,.5,-.5,-.5);
+    const auto bounds=strokeRect(p,rect());
+    const auto inside=bounds.adjusted(.5,.5,-.5,-.5);
     QPainterPath path;
-    path.addRoundedRect(bounds,8,8);
+    path.addRoundedRect(bounds,cardRadius-.5,cardRadius-.5);
     p.fillPath(path,cardFill(underMouse()));
     p.save();
-    p.setClipPath(path);
+    QPainterPath contents;
+    contents.addRoundedRect(inside,cardRadius-1,cardRadius-1);
+    p.setClipPath(contents);
     for(auto *row:rows){
         const bool sub=row!=rows.first();
+        auto area=strokeRect(p,row->geometry(),0);
+        area.setLeft(bounds.left());area.setRight(bounds.right());
+        if(!sub)area.setTop(bounds.top());
+        if(row==rows.last())area.setBottom(bounds.bottom());
         if(row==selected){
-            p.fillRect(row->geometry(),selection());
+            p.fillRect(area,selection());
             const int h=sub?20:24;
             p.setPen(Qt::NoPen);
             p.setBrush(highContrast()?text():accent());
-            p.drawRoundedRect(QRectF(-2,row->y()+(row->height()-h)*.5,6,h),2,2);
+            const QRectF indicator(inside.left()-3,area.center().y()-h*.5,6,h);
+            p.drawRoundedRect(strokeRect(p,indicator,0),3,3);
         }else if(sub){
-            p.fillRect(row->geometry(),row->underMouse()?hover():secondaryFill());
+            p.fillRect(area,row->underMouse()?hover():secondaryFill());
         }
     }
     p.restore();
@@ -177,7 +211,7 @@ QWidget *infoBar(QLabel *label){
     auto *wrapper=new QWidget;
     auto *outer=new QVBoxLayout(wrapper);
     outer->setContentsMargins(0,0,4,10);
-    auto *bar=new QFrame;
+    auto *bar=new NoticeBar;
     bar->setObjectName("infoBar");
     outer->addWidget(bar);
     auto *layout=new QHBoxLayout(bar);

@@ -249,11 +249,13 @@ void showAbout(QWidget *parent){
                            "、FFmpeg 和 ffprobe，所有媒体文件仅在本机处理。","help");
     description->setWordWrap(true);
     dialog.dialogBody->addWidget(description);
+    if(QFontInfo(qApp->font()).family().startsWith("MiSans",Qt::CaseInsensitive))
+        dialog.dialogBody->addWidget(text("界面使用 MiSans 字体，版权归小米科技有限责任公司所有。","muted"));
     dialog.addLog("FFmpeg   "+QDir::toNativeSeparators(tool("ffmpeg"))+"\nffprobe  "+
                   QDir::toNativeSeparators(tool("ffprobe"))+"\nRepo     https://github.com/ChocoOrange27/Orange-Encoder",
                   "转码组件与源码地址");
     const auto folder=QDir(QCoreApplication::applicationDirPath()).filePath("licenses");
-    auto *licenses=button("查看开源许可","link");
+    auto *licenses=button("查看第三方许可","link");
     licenses->setEnabled(QDir(folder).exists());
     auto *close=button("关闭","primary");
     dialog.dialogButtons->addWidget(licenses);
@@ -349,6 +351,11 @@ void setDarkMode(bool dark){
     if(app.property("dark").isValid()&&dark!=darkMode())fluent::beginThemeTransition();
 #endif
     app.setProperty("dark",dark);
+#ifdef Q_OS_WIN
+    // Resolve the new Qt surfaces before asking Windows to start its Mica
+    // animation. Repolishing a populated queue can take several frames.
+    fluent::applyStyle(app);
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6,8,0)
     auto scheme=dark?Qt::ColorScheme::Dark:Qt::ColorScheme::Light;
 #ifdef Q_OS_WIN
@@ -356,9 +363,7 @@ void setDarkMode(bool dark){
 #endif
     app.styleHints()->setColorScheme(scheme);
 #endif
-#ifdef Q_OS_WIN
-    fluent::applyStyle(app);
-#else
+#ifndef Q_OS_WIN
     const QColor ink(dark?"#f5f6fa":"#1d2435");
     const QColor base(dark?"#20232e":"#fafbff");
     const QColor muted(dark?"#c6cddd":"#4b556c");

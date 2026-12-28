@@ -119,6 +119,9 @@ def deploy(prefix, engine, build, out):
     copy(ROOT / "README.md", out)
     copy_materials(out)
     licenses = out / "licenses"
+    font_license = ROOT / ".tools/misans/MiSans字体知识产权许可协议.pdf"
+    if font_license.is_file():
+        copy(font_license, licenses / "MiSans")
     copy(ROOT / "docs/THIRD_PARTY.md", licenses)
     copy(ROOT / "docs/sources.tsv", licenses)
     for row in components():

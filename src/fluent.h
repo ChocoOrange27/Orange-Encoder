@@ -3,6 +3,16 @@
 #include <QtWidgets>
 
 namespace oe::fluent {
+// Snap the outside of a stroked path, not its centre line. Both edges stay
+// symmetric when the backing store uses a fractional scale or translation.
+inline QRectF strokeRect(const QPainter &p,const QRectF &bounds,qreal width=1.){
+    const auto t=p.deviceTransform();
+    auto box=bounds;
+    if(t.type()<=QTransform::TxScale&&t.isInvertible())
+        box=t.inverted().mapRect(QRectF(t.mapRect(bounds).toRect()));
+    const auto half=width*.5;
+    return box.adjusted(half,half,-half,-half);
+}
 // Surface and content colours are opaque. Lines and hover fills are overlays.
 QColor base();
 QColor card();
@@ -19,6 +29,8 @@ QColor cardFill(bool hovered=false);
 QColor secondaryFill();
 QColor selection(bool stroke=false);
 bool highContrast();
+void setUiWeight(QFont &font,QFont::Weight weight);
+void applyFontWeights(QString &sheet);
 void applyStyle(QApplication &app);
 void styleWindow(QWidget *window);
 void beginThemeTransition();
@@ -40,7 +52,7 @@ private:
     QPointer<QWidget> drop;
     QVariantAnimation fade;
     qreal artOpacity=1.;
-    bool mica=false;
+    bool mica=false,capturingTheme=false;
 };
 void prepareFrame(Canvas *canvas);
 } // namespace oe::fluent

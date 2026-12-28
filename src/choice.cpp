@@ -79,7 +79,7 @@ void paintPreset(QPainter &p,QRect r,const QStringList &data,bool selected,bool 
 #ifdef Q_OS_WIN
     presetIcon(p,QPointF(r.left()+20,mid),data.at(3),field||selected);
     auto f=p.font();
-    f.setPixelSize(12);f.setWeight(QFont::Normal);p.setFont(f);
+    f.setPixelSize(12);fluent::setUiWeight(f,QFont::Normal);p.setFont(f);
     p.setPen(fluent::muted());
     auto name=r.adjusted(field?38:36,0,0,0);
     if(field){
@@ -95,7 +95,7 @@ void paintPreset(QPainter &p,QRect r,const QStringList &data,bool selected,bool 
         name.setRight(format.left()-10);
     }
     f.setPixelSize(field?14:13);
-    f.setWeight(field||selected?QFont::DemiBold:QFont::Normal);
+    fluent::setUiWeight(f,field||selected?QFont::DemiBold:QFont::Normal);
     p.setFont(f);p.setPen(fluent::text());
     p.drawText(name,Qt::AlignVCenter|Qt::AlignLeft,p.fontMetrics().elidedText(data.at(0),Qt::ElideRight,name.width()));
 #else
@@ -128,7 +128,7 @@ public:
         if(index.data(presetRole).isValid())return {244,presetHeight};
 #ifdef Q_OS_WIN
         auto font=o.font;
-        font.setWeight(QFont::DemiBold);
+        fluent::setUiWeight(font,QFont::DemiBold);
         return {QFontMetrics(font).horizontalAdvance(index.data().toString())+45,
                 optionHeight+(hasDivider(index)?dividerHeight:0)};
 #else
@@ -160,7 +160,7 @@ public:
             const bool contrast=fluent::highContrast();
             p->setBrush(contrast?fluent::card():fluent::hover());
             p->setPen(active&&contrast?QPen(ink,2):QPen(Qt::NoPen));
-            p->drawRoundedRect(r,4,4);
+            p->drawRoundedRect(fluent::strokeRect(*p,r,active&&contrast?2.:0.),4,4);
         }
         if(checked){
             p->setBrush(fluent::accent());p->setPen(Qt::NoPen);
@@ -191,7 +191,12 @@ public:
         }else{
             p->setPen(ink);
             auto font=o.font;
-            font.setWeight(checked?QFont::DemiBold:QFont::Normal);p->setFont(font);
+#ifdef Q_OS_WIN
+            fluent::setUiWeight(font,checked?QFont::DemiBold:QFont::Normal);
+#else
+            font.setWeight(checked?QFont::DemiBold:QFont::Normal);
+#endif
+            p->setFont(font);
             p->drawText(label,Qt::AlignVCenter|Qt::AlignLeft,
                 p->fontMetrics().elidedText(index.data().toString(),Qt::ElideRight,label.width()));
         }
@@ -244,27 +249,28 @@ QImage frostedBackdrop(const QImage &source){
 void paintAcrylic(QPainter &p,const QRect &edge,const QImage &behind){
     constexpr int radius=8;
     const bool dark=darkMode(),contrast=fluent::highContrast();
+    const auto bounds=fluent::strokeRect(p,edge,0);
     if(!contrast){
-        for(int i=shadow-4;i>0;--i){
-            const int alpha=(dark?3:1)*(shadow-3-i);
+        // Reserve a transparent fringe even at the bottom of the shadow.
+        for(int i=shadow-6;i>0;--i){
+            const int alpha=qRound((dark?4.:1.4)*(shadow-5-i));
             p.setBrush(dark?QColor(0,0,0,alpha):QColor(15,23,42,alpha));
-            p.drawRoundedRect(edge.adjusted(-i,4-i,i,4+i),radius+i,radius+i);
+            p.drawRoundedRect(bounds.adjusted(-i,4-i,i,4+i),radius+i,radius+i);
         }
     }
-    const auto bounds=QRectF(edge).adjusted(.5,.5,-.5,-.5);
     QPainterPath panel;
     panel.addRoundedRect(bounds,radius,radius);
     if(!behind.isNull()){
         p.save();
         p.setClipPath(panel);
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        p.drawImage(edge.adjusted(-12,-12,12,12),frostedBackdrop(behind));
-        p.fillRect(edge,dark?QColor(36,36,40,143):QColor(250,251,254,148));
+        p.drawImage(bounds.adjusted(-12,-12,12,12),frostedBackdrop(behind));
+        p.fillRect(bounds,dark?QColor(36,36,40,143):QColor(250,251,254,148));
         QLinearGradient sheen(bounds.topLeft(),bounds.bottomLeft());
         sheen.setColorAt(0,QColor(255,255,255,dark?23:122));
         sheen.setColorAt(dark?.48:.55,QColor(255,255,255,dark?5:36));
         sheen.setColorAt(1,dark?QColor(0,0,0,10):QColor(240,244,250,15));
-        p.fillRect(edge,sheen);
+        p.fillRect(bounds,sheen);
         // A constant fine grain avoids shimmer while navigating menu rows.
         static const QImage grain=[]{
             QImage tile(64,64,QImage::Format_ARGB32_Premultiplied);
@@ -277,17 +283,20 @@ void paintAcrylic(QPainter &p,const QRect &edge,const QImage &behind){
             return tile;
         }();
         p.setOpacity(dark?.05:.035);
-        p.fillRect(edge,QBrush(grain));
+        p.fillRect(bounds,QBrush(grain));
         p.restore();
     }else{
         p.fillPath(panel,fluent::card());
     }
     const auto rim=contrast?fluent::text():dark?QColor(255,255,255,41):QColor(0,0,0,26);
-    p.strokePath(panel,QPen(rim,1));
-    if(!behind.isNull()){
-        p.setPen(QPen(QColor(255,255,255,dark?46:224),1));
-        p.drawLine(bounds.topLeft()+QPointF(radius,1),bounds.topRight()+QPointF(-radius,1));
-    }
+    // Let the top highlight follow the corners instead of ending in two
+    // square line caps where the edge starts to curve.
+    QLinearGradient outline(bounds.topLeft(),bounds.topLeft()+QPointF(0,radius));
+    outline.setColorAt(0,behind.isNull()?rim:QColor(255,255,255,dark?46:224));
+    outline.setColorAt(1,rim);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(outline,1));
+    p.drawRoundedRect(fluent::strokeRect(p,bounds),radius-.5,radius-.5);
 }
 #endif
 
@@ -312,7 +321,11 @@ QPixmap menuSurface(QWidget *owner,QWidget *menu){
             sample.drawPixmap(overlap.topLeft()-area.topLeft(),owner->grab(overlap));
         }
     }
+#ifdef Q_OS_WIN
+    const qreal scale=menu->devicePixelRatioF();
+#else
     const qreal scale=qMin(2.,menu->devicePixelRatioF());
+#endif
     QPixmap surface(menu->size()*scale);
     surface.setDevicePixelRatio(scale);
     surface.fill(Qt::transparent);
@@ -350,10 +363,17 @@ class Choice final : public QComboBox {
         const qreal lift=options->lift;
         QRectF area(popup->rect());
 #ifdef Q_OS_WIN
+        // The surface was already rounded to native pixels. A second stretch
+        // to the integer DIP rect softens one side at 125% and 150%.
+        if(qFuzzyIsNull(lift)){
+            p.drawPixmap(QPointF(),surface);
+            return;
+        }
         const qreal inset=.0075*qAbs(lift);
         area.adjust(area.width()*inset,area.height()*inset,-area.width()*inset,-area.height()*inset);
         area.translate(0,6*lift);
-        p.setOpacity(1-qAbs(lift));
+        // Hide the unblurred labels behind the flyout before the rows settle.
+        p.setOpacity(1-lift*lift);
 #else
         const qreal inset=4*qAbs(lift);
         area.adjust(inset,lift>0?2*inset:0,-inset,lift<0?-2*inset:0);
@@ -490,7 +510,14 @@ protected:
         const bool opened=popup&&popup->isVisible();
 #ifdef Q_OS_WIN
         QStyleOptionComboBox opt;initStyleOption(&opt);
+        // Keep the global style's hover, focus and disabled colours. Align
+        // only the frame, leaving text and pointer hit testing in place.
+        const auto frame=fluent::strokeRect(p,opt.rect,0);
+        p.save();
+        p.translate(frame.topLeft());
+        p.scale(frame.width()/width(),frame.height()/height());
         p.drawComplexControl(QStyle::CC_ComboBox,opt);
+        p.restore();
         if(!isEnabled())p.setOpacity(.5);
         if(!data.isEmpty())paintPreset(p,rect(),data,false,true);
         else{

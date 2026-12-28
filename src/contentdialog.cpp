@@ -6,6 +6,8 @@
 
 namespace oe {
 namespace {
+QColor smokeColor(){return QColor(0,0,0,darkMode()?117:71);}
+
 class FailureIcon final : public QWidget {
 public:
     FailureIcon(){setFixedSize(36,36);}
@@ -60,9 +62,7 @@ void ContentDialog::applyColors(){
     const bool dark=darkMode(),hc=fluent::highContrast();
     QString qss=R"(
 QDialog[orangeContent="true"] {background:transparent;}
-QFrame#dialogPanel {background:@surface;border:1px solid @rim;border-radius:8px;}
-QFrame#dialogActions {background:@footer;border:none;border-top:1px solid @divider;
-    border-bottom-left-radius:7px;border-bottom-right-radius:7px;}
+QFrame#dialogPanel,QFrame#dialogActions {background:transparent;border:none;}
 QLabel#heading {font-size:18px;font-weight:600;}
 QLabel#help {font-size:13px;color:@muted;}
 QLabel#badge {font-size:13px;font-weight:600;color:palette(link);}
@@ -73,13 +73,11 @@ QPlainTextEdit#dialogLog {background:@input;color:@muted;padding:7px 9px;
     border:1px solid @divider;border-radius:4px;font-size:12px;}
 QPlainTextEdit#dialogLog:focus {border-color:palette(link);}
 )";
-    qss.replace("@surface",hc?"palette(window)":dark?"#2b2b2b":"#ffffff");
-    qss.replace("@footer",fluent::base().name());
-    qss.replace("@rim",hc?"palette(text)":dark?"rgba(255,255,255,31)":"rgba(0,0,0,23)");
     qss.replace("@divider",hc?"palette(text)":dark?"rgba(255,255,255,21)":"rgba(0,0,0,18)");
     qss.replace("@input",hc?"palette(base)":dark?"#1e1e1e":"#fafafa");
     qss.replace("@muted",fluent::muted().name());
     qss.replace("@success",fluent::success().name());
+    fluent::applyFontWeights(qss);
     if(styleSheet()!=qss)setStyleSheet(qss);
 }
 
@@ -115,7 +113,7 @@ void ContentDialog::addLog(const QString &content,const QString &description){
     log->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     log->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     QFont mono;
-    mono.setFamilies({"Cascadia Mono","Consolas","Microsoft YaHei UI"});
+    mono.setFamilies({"Cascadia Mono","Consolas","MiSans","Microsoft YaHei UI"});
     mono.setPixelSize(12);log->setFont(mono);
     log->setPlainText(content);
     log->setFixedHeight(124);
@@ -145,8 +143,14 @@ void ContentDialog::showEvent(QShowEvent *event){
     fitOwner();
     auto *owner=parentWidget();
     if(!reduceTransparency()&&owner->isVisible()){
-        // Blur only this application's widget tree, once per opening.
+        // Tint our own reduced snapshot once. Compositing both passes through
+        // the same antialiased mask would darken the window's corner pixels.
         blur=owner->grab().scaled(size()/7,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+        if(!blur.isNull()){
+            blur.setDevicePixelRatio(1.);
+            QPainter tint(&blur);
+            tint.fillRect(blur.rect(),smokeColor());
+        }
     }
     QDialog::showEvent(event);
     if(QGuiApplication::platformName()=="windows"&&!reduceGlassMotion()&&!testAttribute(Qt::WA_DontShowOnScreen))
@@ -165,20 +169,47 @@ void ContentDialog::mousePressEvent(QMouseEvent *event){
 void ContentDialog::paintEvent(QPaintEvent *){
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
-    const bool dark=darkMode();
+    const bool dark=darkMode(),contrast=fluent::highContrast();
+    const auto viewport=fluent::strokeRect(p,rect(),0);
     if(!parentWidget()->isMaximized()){
         QPainterPath mask;
-        mask.addRoundedRect(QRectF(rect()),8,8);
+        mask.addRoundedRect(viewport,8,8);
         p.setClipPath(mask);
     }
-    if(!blur.isNull())p.drawPixmap(rect(),blur);
-    if(fluent::highContrast())return;
-    p.fillRect(rect(),QColor(0,0,0,dark?117:71));
-    const QRectF box=panel->geometry();
+    if(!blur.isNull())p.drawPixmap(viewport,blur,blur.rect());
+    else if(!contrast)p.fillRect(viewport,smokeColor());
+
+    // Paint both zones inside a single outline. Two nested QSS borders leave
+    // a strip of the body colour between the footer and the rounded edge.
+    const auto box=fluent::strokeRect(p,panel->geometry(),0);
     p.setPen(Qt::NoPen);
-    for(int i=24;i>0;--i){
-        p.setBrush(QColor(0,0,0,(25-i)*(dark?4:2)/6));
-        p.drawRoundedRect(box.adjusted(-i,5-i,i,5+i),8+i,8+i);
+    if(!contrast){
+        // Leave a transparent pixel below the shadow in a 480 DIP window.
+        p.save();
+        QPainterPath outside;
+        outside.addRect(viewport);
+        outside.addRoundedRect(box.adjusted(1,1,-1,-1),7,7);
+        p.setClipPath(outside,Qt::IntersectClip);
+        for(int i=18;i>0;--i){
+            const int alpha=qRound((19-i)*(dark?1.3:.42));
+            p.setBrush(dark?QColor(0,0,0,alpha):QColor(15,23,42,alpha));
+            p.drawRoundedRect(box.adjusted(-i,5-i,i,5+i),8+i,8+i);
+        }
+        p.restore();
     }
+    const auto split=fluent::strokeRect(p,dialogButtons->parentWidget()->geometry()
+                                       .translated(panel->pos()),0).top();
+    const auto body=contrast?fluent::base():QColor(dark?"#2b2b2b":"#ffffff");
+    QLinearGradient fill(0,split-1,0,split);
+    fill.setColorAt(0,body);
+    fill.setColorAt(.999,body);
+    fill.setColorAt(1,fluent::base());
+    p.setBrush(fill);
+    p.drawRoundedRect(box,8,8);
+    p.fillRect(QRectF(box.left()+1,split,box.width()-2,1),fluent::line());
+    const auto rim=contrast?fluent::text():dark?QColor(255,255,255,31):QColor(0,0,0,23);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(rim,1));
+    p.drawRoundedRect(fluent::strokeRect(p,box),7.5,7.5);
 }
 } // namespace oe

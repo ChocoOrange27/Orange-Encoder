@@ -40,20 +40,32 @@ public:
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        const QRectF track(0,(height()-4)/2,width(),4);
-        QPainterPath mask;mask.addRoundedRect(track,2,2);
-#ifdef Q_OS_WIN
-        p.fillPath(mask,fluent::line());
-#else
-        const bool dark=darkMode();
-        p.fillPath(mask,dark?QColor(208,218,246,45):QColor(47,61,86,30));
-#endif
-        p.setClipPath(mask);
         const bool growing=fraction>1.;
 #ifdef Q_OS_WIN
-        p.setBrush(growing||fluent::highContrast()?fluent::accent():fluent::success());p.setPen(Qt::NoPen);
-        p.drawRoundedRect(QRectF(width()*fillRange.x(),0,width()*(fillRange.y()-fillRange.x()),4),2,2);
+        const auto track=fluent::strokeRect(p,rect(),0);
+        const auto radius=track.height()*.5;
+        p.setPen(Qt::NoPen);
+        p.setBrush(fluent::line());
+        p.drawRoundedRect(track,radius,radius);
+        // Clip only a very short fill. Repeating the rounded mask on a
+        // full-width fill would multiply coverage at the end pixels.
+        auto fill=track;
+        fill.setLeft(track.left()+track.width()*fillRange.x());
+        fill.setRight(track.left()+track.width()*fillRange.y());
+        if(fill.isEmpty())return;
+        if(fill.width()<track.height()){
+            QPainterPath rail;
+            rail.addRoundedRect(track,radius,radius);
+            p.setClipPath(rail);
+        }
+        p.setBrush(growing||fluent::highContrast()?fluent::accent():fluent::success());
+        p.drawRoundedRect(fill,radius,radius);
 #else
+        const QRectF track(0,(height()-4)/2,width(),4);
+        QPainterPath mask;mask.addRoundedRect(track,2,2);
+        const bool dark=darkMode();
+        p.fillPath(mask,dark?QColor(208,218,246,45):QColor(47,61,86,30));
+        p.setClipPath(mask);
         const double x=growing?width()/fraction:0.;
         const double right=growing?width():width()*fraction;
         QLinearGradient gradient(x,0,right,0);
@@ -74,6 +86,37 @@ namespace {
 #ifdef Q_OS_WIN
 constexpr int headerHeight=52;
 
+// Paint the two surfaces and their rim together. The expanded body keeps its
+// layout border but shares the outer frame's corner centres at every scale.
+class InspectorCard final : public QFrame {
+public:
+    explicit InspectorCard(QWidget *section=nullptr):body(section){}
+private:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto box=fluent::strokeRect(p,rect());
+        const qreal radius=body?5.5:7.5;
+        const bool contrast=fluent::highContrast(),dark=darkMode();
+        const auto edge=contrast?fluent::text():dark?QColor(255,255,255,18):QColor(0,0,0,19);
+        QLinearGradient rim(box.topLeft(),box.bottomLeft());
+        rim.setColorAt(0,contrast?edge:dark?QColor(255,255,255,24):QColor(0,0,0,17));
+        rim.setColorAt(.12,edge);
+        p.setPen(QPen(QBrush(rim),1));
+        p.setBrush(fluent::cardFill());
+        p.drawRoundedRect(box,radius,radius);
+        if(!body||body->isHidden())return;
+        const auto divider=fluent::strokeRect(p,QRectF(0,body->y(),width(),1),0);
+        const auto inside=box.adjusted(.5,.5,-.5,-.5);
+        p.setClipRect(QRectF(0,divider.top(),width(),height()));
+        p.setPen(Qt::NoPen);
+        p.setBrush(fluent::secondaryFill());
+        p.drawRoundedRect(inside,radius-.5,radius-.5);
+        p.fillRect(QRectF(inside.left(),divider.top(),inside.width(),divider.height()),fluent::line());
+    }
+    QWidget *body;
+};
+
 // Leave the version number and file extension visible as the pane narrows.
 class ScopeLabel final : public QLabel {
 public:
@@ -86,7 +129,7 @@ public:
         QPainter p(this);
         const bool single=property("single").toBool();
         auto f=font();
-        if(single)f.setWeight(QFont::Medium);
+        if(single)fluent::setUiWeight(f,QFont::Medium);
         p.setFont(f);
         p.setPen(single?qApp->palette().color(QPalette::Link):fluent::muted());
         p.drawText(rect(),Qt::AlignVCenter|Qt::AlignRight,
@@ -128,13 +171,13 @@ private:
         const bool focus=hasFocus()&&window()->testAttribute(Qt::WA_KeyboardFocusChange);
         p.setPen(QPen(focus?fluent::text():QColor(Qt::transparent),1.5));
         p.setBrush(isDown()?fluent::selection():underMouse()?fluent::hover():QColor(Qt::transparent));
-        p.drawRoundedRect(QRectF(rect()).adjusted(1,1,-1,-1),4,4);
+        p.drawRoundedRect(fluent::strokeRect(p,rect(),1.5),4.25,4.25);
         const auto ink=isChecked()?qApp->palette().color(QPalette::Link):fluent::muted();
         symbol(glyph,ink).paint(&p,QRect(12,(height()-16)/2,16,16));
-        auto f=font();f.setPixelSize(13);f.setWeight(QFont::DemiBold);p.setFont(f);
+        auto f=font();f.setPixelSize(13);fluent::setUiWeight(f,QFont::DemiBold);p.setFont(f);
         p.setPen(fluent::text());
         p.drawText(QRect(38,6,width()-70,20),Qt::AlignLeft|Qt::AlignVCenter,text());
-        f.setPixelSize(12);f.setWeight(QFont::Normal);p.setFont(f);
+        f.setPixelSize(12);fluent::setUiWeight(f,QFont::Normal);p.setFont(f);
         p.setPen(fluent::highContrast()?fluent::text():darkMode()?QColor(255,255,255,138):QColor(0,0,0,117));
         const QRect detail(38,26,width()-70,18);
         p.drawText(detail,Qt::AlignLeft|Qt::AlignVCenter,
@@ -339,10 +382,12 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
     qualityHelp=text({},"muted");
     qualityHelp->setWordWrap(true);
     area->addWidget(qualityHelp);
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+    estimateBox=new InspectorCard;
+#else
     area->addSpacing(6);
-#endif
     estimateBox=new QFrame;
+#endif
     estimateBox->setObjectName("estimate");
     auto *card=new QVBoxLayout(estimateBox);
 #ifdef Q_OS_WIN
@@ -427,7 +472,7 @@ SettingsPanel::SettingsPanel(QWidget *parent) : QFrame(parent) {
 #endif
     auto section=[&](const QString &title,const QString &glyph,QWidget *part,QPushButton *&toggle){
 #ifdef Q_OS_WIN
-        auto *group=new QFrame;
+        auto *group=new InspectorCard(part);
         group->setObjectName("expander");
         auto *rows=new QVBoxLayout(group);
         rows->setContentsMargins(0,0,0,0);
@@ -539,11 +584,13 @@ void SettingsPanel::paintEvent(QPaintEvent *event){
     if(!source)return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    const auto inside=fluent::strokeRect(p,rect(),2);
+    const auto divider=fluent::strokeRect(p,QRectF(0,headerHeight-1,width(),1),0);
     QPainterPath header;
-    header.addRoundedRect(QRectF(1,1,width()-2,headerHeight+8),7,7);
-    p.setClipRect(0,0,width(),headerHeight);
+    header.addRoundedRect(inside,7,7);
+    p.setClipRect(QRectF(0,0,width(),divider.bottom()));
     p.fillPath(header,fluent::selection());
-    p.fillRect(1,headerHeight-1,width()-2,1,fluent::selection(true));
+    p.fillRect(QRectF(inside.left(),divider.top(),inside.width(),divider.height()),fluent::selection(true));
 }
 #endif
 void SettingsPanel::edit(const Options &o,const Media *media,const QString &title) {

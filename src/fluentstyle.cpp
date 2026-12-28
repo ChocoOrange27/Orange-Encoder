@@ -4,8 +4,24 @@
 #include "material.h"
 #include <qt_windows.h>
 
+#ifdef OE_EMBED_MISANS
+static void initFonts(){Q_INIT_RESOURCE(orange_misans);}
+#endif
+
 namespace oe::fluent {
 namespace {
+// GDI exposes each static MiSans weight as a separate family. Other Qt
+// backends group them by typographic family. Use the reported family and
+// the actual OS/2 weight to avoid synthesizing bold or matching Heavy.
+struct Face {
+    const char *style;
+    QFont::Weight requested,actual;
+    QString family;
+};
+Face faces[]={{"Regular",QFont::Normal,QFont::Weight(330),{}},
+              {"Medium",QFont::Medium,QFont::Weight(380),{}},
+              {"Demibold",QFont::DemiBold,QFont::Weight(450),{}}};
+
 // Let Qt keep native checkbox semantics, focus, labels and hit testing.
 class Controls final : public QProxyStyle {
 public:
@@ -66,7 +82,8 @@ public:
         p->save();
         p->setRenderHint(QPainter::TextAntialiasing);
         QFont font("Segoe Fluent Icons");
-        font.setStyleStrategy(QFont::NoFontMerging);
+        font.setStyleStrategy(QFont::StyleStrategy(QFont::NoFontMerging|QFont::PreferAntialias|QFont::NoSubpixelAntialias));
+        font.setHintingPreference(QFont::PreferNoHinting);
         font.setPixelSize(qMax(1,qMin(r.width(),r.height())));
         p->setFont(font);
         p->setPen(mode==QIcon::Disabled?qApp->palette().color(QPalette::Disabled,QPalette::ButtonText)
@@ -107,11 +124,40 @@ QIcon glyph(const QString &name,const QColor &tint){
     return QIcon(new FontIcon(code,tint));
 }
 
+void setUiWeight(QFont &font,QFont::Weight weight){
+    for(const auto &face:faces){
+        if(face.requested!=weight||face.family.isEmpty())continue;
+        font.setFamilies({face.family,"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI"});
+        font.setWeight(face.actual);
+        return;
+    }
+    font.setWeight(weight);
+}
+
+void applyFontWeights(QString &sheet){
+    for(const auto &face:faces){
+        if(face.family.isEmpty())continue;
+        sheet.replace(QString("font-weight:%1;").arg(int(face.requested)),
+                      QString("font-family:'%1';font-weight:%2;").arg(face.family).arg(int(face.actual)));
+    }
+}
+
 void installControls(QApplication &app){
     app.setStyle(new Controls);
+#ifdef OE_EMBED_MISANS
+    initFonts();
+    for(auto &face:faces){
+        const auto file=QString(":/fonts/MiSans-%1.ttf").arg(face.style);
+        const int id=QFontDatabase::addApplicationFont(file);
+        face.family=QFontDatabase::applicationFontFamilies(id).value(0);
+        if(face.family.isEmpty())qWarning()<<"Failed to register"<<file;
+    }
+#endif
     QFont font;
-    font.setFamilies({"Segoe UI Variable Text","Segoe UI Variable","Segoe UI","Microsoft YaHei UI"});
+    font.setFamilies({"MiSans","Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI"});
+    setUiWeight(font,QFont::Normal);
     font.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias|QFont::NoSubpixelAntialias));
+    font.setHintingPreference(QFont::PreferNoHinting);
     font.setPixelSize(13);
 #if QT_VERSION >= QT_VERSION_CHECK(6,7,0)
     font.setFeature("tnum",1);
@@ -153,11 +199,8 @@ QFrame#rule {background:@line;border:none;}
 QFrame#version {background:transparent;border:none;}
 QFrame#drop {background:transparent;border:2px solid transparent;border-radius:8px;}
 QFrame#drop[dragging="true"] {border:2px dashed @accent;}
-QFrame#estimate,QFrame#expander {background:@estimate;border:1px solid @edge;border-top-color:@rim;border-radius:8px;}
-QFrame#expander {border-radius:6px;}
-QFrame#expanderBody {background:@secondaryCard;border:0;border-top:1px solid @line;border-bottom-left-radius:5px;border-bottom-right-radius:5px;}
-QFrame#infoBar {background:@successBg;border:1px solid @successEdge;border-radius:6px;}
-QFrame#infoBar[warning="true"] {background:@dangerBg;border-color:@dangerEdge;}
+QFrame#estimate,QFrame#expander,QFrame#infoBar {background:transparent;border:1px solid transparent;}
+QFrame#expanderBody {background:transparent;border:0;border-top:1px solid transparent;}
 QLabel {background:transparent;border:none;color:@ink;}
 QLabel#brand {font-size:13px;font-weight:500;}
 QLabel#hero {font-size:22px;font-weight:600;}
@@ -182,13 +225,13 @@ QLabel#count {background:@estimate;color:@muted;border:1px solid @edge;font-size
 QLabel#badge {font-size:13px;color:@muted;font-weight:500;}
 
 QPushButton,QComboBox,QSpinBox,QDoubleSpinBox {
-    border:1px solid @edge;border-top-color:@top;border-bottom-color:@bottom;border-radius:6px;
+    border:1px solid @edge;border-radius:6px;
     background:@surface;color:@ink;min-height:20px;padding:5px 12px;
 }
 QPushButton:hover,QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover {background:@hover;}
 QPushButton:pressed,QComboBox:on {background:@pressed;}
 QPushButton#primary,QPushButton#secondary {padding:7px 18px;font-size:14px;}
-QPushButton#primary {font-weight:600;background:@accent;color:@on;border-color:@outline;border-top-color:@glint;border-bottom-color:@shadow;}
+QPushButton#primary {font-weight:600;background:@accent;color:@on;border-color:@outline;}
 QPushButton#primary:hover {background:@hot;}
 QPushButton#primary:pressed {background:@down;}
 QDialog QPushButton#primary {padding:5px 15px;}
@@ -237,7 +280,7 @@ QSpinBox:focus,QDoubleSpinBox:focus {background:@editing;border-bottom:2px solid
 QComboBox {combobox-popup:0;padding:5px 9px;}
 QComboBox#preset {min-height:32px;padding-left:12px;}
 QComboBox#inline {background:transparent;border:1px solid transparent;padding:3px 7px;font-weight:600;border-radius:4px;}
-QComboBox#inline:hover {background:@surface;border-color:@edge;border-top-color:@top;border-bottom-color:@bottom;}
+QComboBox#inline:hover {background:@surface;border-color:@edge;}
 QComboBox:on,QComboBox#inline:on {background:@editing;border-color:@accent;}
 QComboBox::drop-down {border:none;width:21px;}
 QComboBox::down-arrow {image:none;width:0;height:0;}
@@ -259,6 +302,7 @@ QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transpar
 QProgressBar {background:@track;border:0;border-radius:2px;text-align:center;}
 QProgressBar::chunk {background:@accent;border-radius:2px;}
 QProgressBar#queueProgress,QProgressBar#queueProgress::chunk {border-radius:0;}
+QProgressBar#clipProgress {background:transparent;border:none;}
 QToolTip {padding:5px 8px;color:@ink;background:@card;border:1px solid @edge;border-radius:4px;}
 )";
     // Serialize alpha explicitly. QColor::name() would turn translucent strokes opaque.
@@ -284,17 +328,11 @@ QToolTip {padding:5px 8px;color:@ink;background:@card;border:1px solid @edge;bor
     put("@input",solid?control():dark?QColor(20,20,20,143):QColor(255,255,255,217));
     put("@editing",solid?control():dark?QColor(26,26,26,224):QColor(Qt::white));
     put("@green",success());put("@red",danger());
-    put("@successBg",contrast?base():dark?status(success(),31):QColor("#dff6dd"));
-    put("@successEdge",status(success(),dark?61:56));
     put("@dangerBg",contrast?base():dark?status(danger(),31):QColor("#fde7e9"));
-    put("@dangerEdge",status(danger(),dark?64:56));
-    put("@edge",neutral(18,19));put("@rim",neutral(24,17));
-    put("@top",neutral(29,17));put("@bottom",neutral(18,45));
+    put("@edge",neutral(18,19));
     put("@underline",neutral(107,107));put("@track",neutral(61,51));
     put("@outline",contrast?ink:QColor(Qt::transparent));
-    put("@glint",contrast?ink:QColor(255,255,255,dark?66:36));
-    put("@shadow",contrast?ink:QColor(0,0,0,dark?71:87));
-    put("@estimate",cardFill());put("@secondaryCard",secondaryFill());
+    put("@estimate",cardFill());
     put("@inactive",solid?control():dark?QColor(255,255,255,11):QColor(249,249,249,115));
     put("@row",solid?control():hover());
     put("@pressed",solid?card():dark?QColor(255,255,255,8):QColor(242,242,242,184));
@@ -302,6 +340,7 @@ QToolTip {padding:5px 8px;color:@ink;background:@card;border:1px solid @edge;bor
     put("@scroll",neutral(61,51));put("@strongScroll",neutral(107,97));
     put("@hot",contrast?accent():QColor(dark?"#ffaa60":"#b44702"));
     put("@down",contrast?accent():QColor(dark?"#e68634":"#9b3c02"));
+    applyFontWeights(sheet);
     app.setStyleSheet(sheet);
 }
 } // namespace oe::fluent

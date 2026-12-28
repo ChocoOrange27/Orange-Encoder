@@ -9,6 +9,7 @@
 | 样例中的选择器或脚本 | Windows 实现 | 复查方法 |
 | --- | --- | --- |
 | `[data-theme]`、`.win-window` | `winframe.cpp` 管理 DWM 和系统偏好，`fluent.cpp` 绘制背景、欢迎页和右栏，`fluentstyle.cpp` 定义控件色板 | 点击标题栏的月亮或太阳。浅色与深色都保留系统窗口按钮。 |
+| 字体与边框 | Windows v0.8.1 使用内嵌的 MiSans，`fluentstyle.cpp` 匹配三种实际字重。`fluent.h` 将自绘轮廓的外缘对齐到设备像素。 | 在 125% 和 150% 缩放下检查中英文、刻度和圆角。字体来源和许可见[第三方组件说明](THIRD_PARTY.md#windows-x64)。 |
 | `[data-size]` | `mainwindow.cpp` 以 1024 个逻辑像素为切换点，右栏宽 364 或 326，标题栏高 44，底栏高 60 | 将 1140 × 742 的窗口缩到 910 × 620。另保留 910 × 480 的小屏布局。 |
 | `.clip-card`、`.clip-subrow` | `queuecard.cpp` 为每个源文件画一个 8 像素圆角外框。源文件之间间隔 8 像素，同源版本之间仅留 1 像素分隔线 | 添加第二个版本，切换单独编辑，确认高亮和橙色竖线跟随所选行。 |
 | `.inspector`、`.expander`、画质滑杆 | `settingspanel.cpp` 从当前设置生成摘要，`glass.cpp` 和 `quality.cpp` 负责分段选择及五档刻度 | 改变分辨率、音轨或质量系数再折叠。单独设置会自动展开音轨，返回整批后恢复原展开状态。 |

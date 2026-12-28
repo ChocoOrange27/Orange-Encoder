@@ -158,7 +158,13 @@ QPixmap posterImage(const QByteArray &data,Media &media){
     painter.drawPixmap((188-scaled.width())/2,(116-scaled.height())/2,scaled);
     if(duration>0){
         const auto time=clockLabel(duration);
-        auto font=painter.font();font.setPixelSize(20);font.setWeight(QFont::DemiBold);painter.setFont(font);
+        auto font=painter.font();font.setPixelSize(20);
+#ifdef Q_OS_WIN
+        fluent::setUiWeight(font,QFont::DemiBold);
+#else
+        font.setWeight(QFont::DemiBold);
+#endif
+        painter.setFont(font);
         const int w=painter.fontMetrics().horizontalAdvance(time)+14;
         const QRect badge(180-w,79,w,29);
         painter.setPen(Qt::NoPen);painter.setBrush(QColor(15,22,33,162));painter.drawRoundedRect(badge,6,6);

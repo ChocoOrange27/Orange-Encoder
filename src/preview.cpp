@@ -43,15 +43,19 @@ private:
         QPainter p(this);
         p.setRenderHints(QPainter::SmoothPixmapTransform|QPainter::Antialiasing);
         QPainterPath screen;
-        screen.addRoundedRect(QRectF(rect()),screenRadius,screenRadius);p.setClipPath(screen);
 #ifdef Q_OS_WIN
-        p.fillPath(screen,QColor("#0d1117"));
+        const auto viewport=fluent::strokeRect(p,rect(),0);
+        screen.addRoundedRect(viewport,screenRadius,screenRadius);
+        p.setClipPath(screen);
+        // The clip already supplies antialiased coverage at the four corners.
+        p.fillRect(viewport,QColor("#0d1117"));
         if(!error.isEmpty()){
             p.setPen(Qt::white);
             p.drawText(rect().adjusted(40,20,-40,-20),Qt::AlignCenter|Qt::TextWrapAnywhere,error);
             return;
         }
 #else
+        screen.addRoundedRect(QRectF(rect()),screenRadius,screenRadius);p.setClipPath(screen);
         p.fillPath(screen,QColor("#0d0f16"));
 #endif
         if(encoded.isNull()||original.isNull()){
@@ -67,7 +71,7 @@ private:
         p.restore();
 #ifdef Q_OS_WIN
         p.setPen(QPen(fluent::line(),1));p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),screenRadius,screenRadius);
+        p.drawRoundedRect(fluent::strokeRect(p,viewport),screenRadius-.5,screenRadius-.5);
         QLinearGradient shade(divider-5,0,divider+5,0);
         shade.setColorAt(0,Qt::transparent);shade.setColorAt(.5,QColor(0,0,0,114));shade.setColorAt(1,Qt::transparent);
         p.fillRect(QRectF(divider-5,0,10,height()),shade);
@@ -101,7 +105,7 @@ private:
         p.resetTransform();
         for(int i:{0,1}){
 #ifdef Q_OS_WIN
-            auto f=p.font();f.setPixelSize(12);f.setWeight(QFont::Medium);p.setFont(f);
+            auto f=p.font();f.setPixelSize(12);fluent::setUiWeight(f,QFont::Medium);p.setFont(f);
             const QString label=i?"转码后":"原片";
             const int w=p.fontMetrics().horizontalAdvance(label)+20;
             const auto inset=picture.width()>=172?qRound(picture.left()):0;

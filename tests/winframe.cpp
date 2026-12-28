@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mainwindow.h"
 #include "ui.h"
+#include "fluent.h"
 #include <qt_windows.h>
 #include <dwmapi.h>
 
@@ -15,7 +16,7 @@ public:
 };
 // Ask only our own HWND to paint, including its non-client area. QWidget::grab
 // omits the frame and grabbing screen pixels can include unrelated windows.
-bool saveFrame(HWND hwnd,const RECT &bounds,const QString &path){
+QImage captureFrame(HWND hwnd,const RECT &bounds){
     const int width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
     BITMAPINFO info{};
     info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
@@ -25,16 +26,16 @@ bool saveFrame(HWND hwnd,const RECT &bounds,const QString &path){
     info.bmiHeader.biBitCount=32;
     info.bmiHeader.biCompression=BI_RGB;
     HDC dc=CreateCompatibleDC(nullptr);
-    if(!dc)return false;
+    if(!dc)return {};
     void *bits=nullptr;
     HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
-    bool saved=false;
+    QImage saved;
     if(bitmap){
         auto old=SelectObject(dc,bitmap);
         if(old&&PrintWindow(hwnd,dc,PW_RENDERFULLCONTENT)){
             GdiFlush();
             QImage image(static_cast<uchar*>(bits),width,height,QImage::Format_RGB32);
-            saved=image.save(path);
+            saved=image.copy();
         }
         if(old)SelectObject(dc,old);
         DeleteObject(bitmap);
@@ -65,6 +66,15 @@ int main(int argc,char **argv){
     app.setApplicationName("Orange Encoder");
     app.setApplicationVersion(OE_VERSION);
     oe::installStyle(app);
+    for(auto weight:{QFont::Normal,QFont::Medium,QFont::DemiBold}){
+        auto f=app.font();oe::fluent::setUiWeight(f,weight);
+        const auto raw=QRawFont::fromFont(f);
+        qInfo()<<"UI font"<<weight<<raw.familyName()<<raw.styleName()<<raw.weight();
+        if(QFile::exists(":/fonts/MiSans-Regular.ttf")){
+            REQUIRE(raw.familyName().startsWith("MiSans"));
+            REQUIRE(raw.supportsCharacter(QChar(u'橙'))&&raw.supportsCharacter(QChar(u'8')));
+        }
+    }
     oe::MainWindow window;
     window.setAttribute(Qt::WA_ShowWithoutActivating);
     const auto hwnd=reinterpret_cast<HWND>(window.winId());
@@ -85,6 +95,52 @@ int main(int argc,char **argv){
             break;
         }
     }
+    auto inspectTransition=[&](const QString &prefix){
+        // Capture the composited title bar during a transition, not only after
+        // it settles. A QWidget grab wouldn't show a seam over DWM's buttons.
+        for(const bool dark:{false,true}){
+            auto *button=control(header,dark?"深色模式":"浅色模式");
+            REQUIRE(button);
+            RECT bounds{};
+            POINT origin{};
+            REQUIRE(GetWindowRect(hwnd,&bounds)&&ClientToScreen(hwnd,&origin));
+            const auto dpr=window.devicePixelRatioF();
+            QVector<QImage> frames;
+            const int band=qRound(44*dpr);
+            const int y=origin.y-bounds.top+qRound(24*dpr);
+            const int edge=origin.x-bounds.left+qRound((header->width()-header->layout()->contentsMargins().right())*dpr);
+            int maxSeam=0,best=256;
+            QImage middle;
+            QElapsedTimer timer;
+            button->click();
+            timer.start();
+            do{
+                QEventLoop step;
+                QTimer::singleShot(16,Qt::PreciseTimer,&step,&QEventLoop::quit);
+                step.exec();
+                const auto frame=captureFrame(hwnd,bounds);
+                REQUIRE(!frame.isNull());
+                const auto sample=[&](int x){return qGray(frame.pixel(x,y));};
+                if(window.property("integratedCaption").toBool()){
+                    // This is the former cut-out edge, in the vacant space
+                    // between the vertical divider and the minimise glyph.
+                    maxSeam=qMax(maxSeam,qAbs(sample(edge-3)-sample(edge+3)));
+                }
+                int score=qAbs(sample(frame.width()/2)-135);
+                if(score<best){middle=frame;best=score;}
+                frames.append(frame.copy(0,0,frame.width(),band));
+            }while(timer.elapsed()<350);
+            qInfo()<<prefix<<"DPR"<<dpr<<"Theme dark"<<dark<<"frames"<<frames.size()<<"max seam"<<maxSeam;
+            QImage strip(frames.first().width(),band*frames.size(),QImage::Format_RGB32);
+            QPainter painter(&strip);
+            for(int i=0;i<frames.size();++i)painter.drawImage(0,i*band,frames.at(i));
+            painter.end();
+            REQUIRE(strip.save(out.filePath(prefix+(dark?"to-dark.png":"to-light.png"))));
+            REQUIRE(middle.save(out.filePath(prefix+(dark?"dark-mid.png":"light-mid.png"))));
+            REQUIRE(maxSeam<=8);
+        }
+        return 0;
+    };
     for(const auto &state:states){
         const bool maximized=state=="maximized";
         if(state=="reactivated"){
@@ -143,7 +199,7 @@ int main(int argc,char **argv){
         REQUIRE(GetWindowRect(hwnd,&bounds)&&ClientToScreen(hwnd,&origin));
         qInfo()<<state<<"size"<<window.size()<<"DPR"<<window.devicePixelRatioF()
                <<"client offset"<<origin.x-bounds.left<<origin.y-bounds.top;
-        REQUIRE(saveFrame(hwnd,bounds,out.filePath(state+".png")));
+        REQUIRE(captureFrame(hwnd,bounds).save(out.filePath(state+".png")));
         REQUIRE(oe::darkMode()==(state!="light"&&!maximized));
         constexpr LONG_PTR required=WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX;
         REQUIRE((GetWindowLongPtrW(hwnd,GWL_STYLE)&required)==required);
@@ -189,6 +245,8 @@ int main(int argc,char **argv){
             if(hit!=HTCLIENT)qCritical()<<label<<"unexpected hit"<<hit;
             REQUIRE(hit==HTCLIENT);
         }
+        if(state=="normal"||state=="queue"||state=="other-display")
+            REQUIRE(inspectTransition(state+"-")==0);
     }
     // Interrupt a fade in both directions. The temporary overlay must not
     // intercept pointer input, desynchronise state or remain after settling.

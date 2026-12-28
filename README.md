@@ -2,20 +2,20 @@
 
 轻量的本地视频转码与压缩工具。macOS 和 Windows 版均内置 FFmpeg 和 ffprobe，无需另装编解码器，可离线使用。界面使用 C++17 和 Qt 6 Widgets，转码时依次处理每个输出，退出后不留托盘服务。
 
-**Windows v0.8.0**　同一个视频的多个输出版本现在放在一张卡片里。折叠设置后仍能查看关键参数，转码时可同时跟踪当前版本和整批进度。[查看更新说明](docs/releases/v0.8.0-windows.md)
+**Windows v0.8.1**　修复切换深浅色时标题栏右侧先变色的问题。界面内嵌 MiSans 字体，改善高分屏下的文字、细线和圆角显示。[查看更新说明](docs/releases/v0.8.1-windows.md)
 
-![Windows v0.8.0 的 Fluent 2 队列与输出设置](docs/windows-fluent-preview.png)
+![Windows v0.8.1 的 Fluent 2 队列与输出设置](docs/windows-fluent-preview.png)
 
 ## 已发布的安装包
 
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.6.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」，已有旧版时选择「替换」 |
-| Windows x64 | [v0.8.0 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
+| Windows x64 | [v0.8.1 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.1/Orange-Encoder-0.8.1-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.1/Orange-Encoder-0.8.1-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-**Windows v0.6.1、v0.7.0、v0.7.1 和 v0.7.2 均可直接升级到 v0.8.0。** 点击右上角「检查更新」→「下载更新」。v0.6.1 和 v0.7.0 使用单路下载，从 v0.7.1 起可选最多 32 路并行下载。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.8.0 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.8.0)
+**Windows v0.6.1、v0.7.0、v0.7.1、v0.7.2 和 v0.8.0 均可直接升级到 v0.8.1。** 点击右上角「检查更新」→「下载更新」。v0.6.1 和 v0.7.0 使用单路下载，从 v0.7.1 起可选最多 32 路并行下载。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.8.1 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.8.1)
 
-两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.0/Orange-Encoder-0.8.0-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
+两个平台使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.1/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.1/Orange-Encoder-0.8.1-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.8.1/Orange-Encoder-0.8.1-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
 
 Windows 安装程序未使用 Authenticode 证书，系统可能提示发布者未知。Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 

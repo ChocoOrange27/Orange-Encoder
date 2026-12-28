@@ -9,14 +9,14 @@ namespace oe::fluent {
 // high-DPI landscape every animation tick is expensive on a maximized window.
 class Canvas::ThemeFade final : public QWidget {
 public:
-    explicit ThemeFade(QWidget *parent):QWidget(parent){
+    explicit ThemeFade(Canvas *parent):QWidget(parent),canvas(parent){
         setObjectName("themeFade");
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_NoSystemBackground);
         setAttribute(Qt::WA_OpaquePaintEvent);
         setFocusPolicy(Qt::NoFocus);
         hide();
-        transition.setDuration(180);
+        transition.setDuration(200);
         transition.setEasingCurve(QEasingCurve::InOutSine);
         transition.setStartValue(1.);
         transition.setEndValue(0.);
@@ -27,7 +27,7 @@ public:
             // Wait until the style change has finished, then take one clean
             // render without this layer. No intermediate frame is presented.
             hide();
-            next=parentWidget()->grab();
+            next=snapshot();
             if(previous.isNull()||next.size()!=previous.size()){clear();return;}
             show();
             transition.start();
@@ -40,28 +40,26 @@ public:
             return;
         }
         // A second click must start at the presently visible blend.
-        auto frame=parentWidget()->grab();
+        auto frame=snapshot();
         transition.stop();
         next={};
         previous=std::move(frame);
         setGeometry(parentWidget()->rect());
-        // Keep the live theme toggle and the native caption outside the fade.
-        if(auto *header=parentWidget()->findChild<QWidget*>("header")){
-            QRegion area(rect());
-            if(auto *toggle=header->findChild<QWidget*>("theme"))
-                area-=QRect(toggle->mapTo(parentWidget(),QPoint()),toggle->size());
-            const auto reserved=header->layout()->contentsMargins().right();
-            area-=QRect(width()-reserved,0,reserved,header->height());
-            setMask(area);
-        }
         raise();
         show();
         prepare.start(0);
     }
 private:
+    Canvas *canvas;
     QVariantAnimation transition;
     QTimer prepare;
     QPixmap previous,next;
+    QPixmap snapshot(){
+        // Capture only the pixels owned by Qt. The desktop compositor already
+        // animates Mica and the caption as a single surface underneath them.
+        QScopedValueRollback<bool> capture(canvas->capturingTheme,true);
+        return canvas->grab();
+    }
     void clear(){
         prepare.stop();
         transition.stop();
@@ -80,11 +78,11 @@ private:
     void paintEvent(QPaintEvent *) override{
         QPainter painter(this);
         painter.setCompositionMode(QPainter::CompositionMode_Source);
-        if(!next.isNull()){
-            painter.drawPixmap(0,0,next);
-            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-            painter.setOpacity(transition.currentValue().toReal());
-        }
+        if(next.isNull()){painter.drawPixmap(0,0,previous);return;}
+        // Source with constant coverage interpolates the premultiplied RGBA
+        // channels. SourceOver would double the coverage of translucent edges.
+        painter.drawPixmap(0,0,next);
+        painter.setOpacity(transition.currentValue().toReal());
         painter.drawPixmap(0,0,previous);
     }
 };
@@ -191,7 +189,7 @@ void Canvas::paintEvent(QPaintEvent *){
     // A widget snapshot has no DWM layer. Give it the same opaque foundation
     // as Windows without transparency, including when a menu samples its owner.
     auto *target=redirected(nullptr);
-    const bool snapshot=target&&target->devType()==QInternal::Pixmap;
+    const bool snapshot=!capturingTheme&&target&&target->devType()==QInternal::Pixmap;
     const bool dark=darkMode(),solid=reduceTransparency();
     const bool caption=!snapshot&&window()->property("integratedCaption").toBool();
     const bool translucent=mica&&!snapshot&&!solid;
@@ -225,9 +223,9 @@ void Canvas::paintEvent(QPaintEvent *){
         p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     }
     auto layer=[&](const QRect &rect,bool welcome){
-        const auto bounds=QRectF(rect).adjusted(.5,.5,-.5,-.5);
+        const auto bounds=strokeRect(p,rect);
         QPainterPath path;
-        path.addRoundedRect(bounds,8,8);
+        path.addRoundedRect(bounds,7.5,7.5);
         p.save();
         if(welcome)p.setOpacity(artOpacity);
         const bool dragging=welcome&&drop&&drop->property("dragging").toBool();

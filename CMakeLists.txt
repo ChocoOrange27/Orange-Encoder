@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "14.4" CACHE STRING "Minimum supported macOS version")
 endif()
-project(OrangeEncoder VERSION 0.8.0 LANGUAGES CXX)
+project(OrangeEncoder VERSION 0.8.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -31,6 +31,18 @@ if(WIN32)
   target_link_libraries(orange_updates PRIVATE crypt32 bcrypt)
   target_sources(orange_widgets PRIVATE src/winframe.cpp src/fluent.cpp src/fluentstyle.cpp
     src/queuecard.cpp src/contentdialog.cpp src/winupdate.cpp)
+  # Xiaomi permits app embedding, not standalone font redistribution.
+  # Keep the original font files outside the source tree and Git archives.
+  set(misans_dir "${CMAKE_CURRENT_SOURCE_DIR}/.tools/misans")
+  if(EXISTS "${misans_dir}/MiSans-Regular.ttf")
+    qt_add_resources(orange_widgets orange_misans BIG_RESOURCES
+      PREFIX "/fonts" BASE "${misans_dir}" OPTIONS -no-compress
+      FILES "${misans_dir}/MiSans-Regular.ttf" "${misans_dir}/MiSans-Medium.ttf"
+            "${misans_dir}/MiSans-Demibold.ttf" "${misans_dir}/MiSans字体知识产权许可协议.pdf")
+    target_compile_definitions(orange_widgets PRIVATE OE_EMBED_MISANS)
+  else()
+    message(STATUS "Using system fonts. To embed MiSans, run scripts/fetch-misans.py and reconfigure.")
+  endif()
   target_link_libraries(orange_widgets PRIVATE dwmapi runtimeobject shell32 ole32 uuid)
   target_sources(OrangeEncoder PRIVATE assets/windows.rc)
   target_include_directories(OrangeEncoder PRIVATE assets)
