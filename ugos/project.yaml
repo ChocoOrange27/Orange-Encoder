@@ -1,0 +1,82 @@
+spec_version: "2.1"
+app_id: com.personal.chocoorange27.orangeencoder
+version: 0.1.9
+support_arch: [amd64]
+product_series: [nasync]
+supports: [pc]
+tag_types: [utility, media]
+start_cmd: bin/orange-encoder
+dynamic_port:
+  - key: http
+    protocol: tcp
+    scope: loopback
+    inject:
+      - type: env
+        name: APP_HTTP_PORT
+proxy_path: api
+open_type: inner
+depend_fw_version: "1.18.0.0000"
+only_admin: true
+allow_add_access_path: true
+open_handlers:
+  - targets: [mp4, m4v, mov, 3gp, mkv, webm, avi, flv, ts, m2ts, mts, mpg, mpeg, vob, wmv, asf, ogv]
+    supports: [pc]
+parameters:
+  - key: ORANGE_SOURCE_DIR
+    type: path
+    changeable: true
+    required: false
+    i18n:
+      zh-CN:
+        name: 素材目录
+        description: 选择 NAS 上的视频文件夹，读取权限即可。所有应用管理员都能浏览这个目录。
+      en-US:
+        name: Source folder
+        description: Select a video folder. Read access is sufficient. All app administrators can browse it.
+  - key: ORANGE_OUTPUT_DIR
+    type: path
+    changeable: true
+    required: false
+    i18n:
+      zh-CN:
+        name: 输出目录
+        description: 选择可读写的成片目录。进入应用后在「输出位置」选取，留空也可使用应用空间。
+      en-US:
+        name: Output folder
+        description: Grant read and write access and select this folder in the app, or use app storage.
+  - key: ORANGE_EXTRA_DIRS
+    type: path
+    multi: true
+    max_values_count: 32
+    changeable: true
+    required: false
+    i18n:
+      zh-CN:
+        name: 更多素材目录
+        description: 可另选最多 32 个常用视频目录，也可选它们的共同上级。建议只授予读取权限，所有应用管理员均可访问。
+      en-US:
+        name: Additional source folders
+        description: Choose up to 32 more video folders or their parent. Read access is sufficient. Accessible to all app administrators.
+license_agreement_link:
+  - https://github.com/ChocoOrange27/Orange-Encoder/blob/ugos-v0.1.9.0001/LICENSE
+  - https://github.com/ChocoOrange27/Orange-Encoder/blob/ugos-v0.1.9.0001/ugos/NOTICES.md
+  - https://ffmpeg.org/legal.html
+source_code_link:
+  - https://github.com/ChocoOrange27/Orange-Encoder/tree/ugos-v0.1.9.0001/ugos
+  - https://github.com/FFmpeg/FFmpeg/tree/c9f829d6537c35a5754b54464cc884e3ad4b69ac
+  - https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/a6222845551dbde93de4ada2df6b9e3b0057830a
+  - https://github.com/golang/go/tree/go1.26.12
+  - https://registry.npmjs.org/@ugreen-nas/core/-/core-1.8.2.tgz
+technical_support_link:
+  - https://github.com/ChocoOrange27/Orange-Encoder/issues
+i18n:
+  zh-CN:
+    name: Orange Encoder
+    author: ChocoOrange27
+    official: https://github.com/ChocoOrange27/Orange-Encoder
+    description: 在 NAS 上批量压缩和转码视频。可试编码对比画质，估算成片大小。请在应用设置中授权素材目录和可写的输出目录。仅管理员可用，所有管理员共用队列。默认使用 CPU，Intel 核显需要系统授权和驱动支持。界面为简体中文。
+  en-US:
+    name: Orange Encoder
+    author: ChocoOrange27
+    official: https://github.com/ChocoOrange27/Orange-Encoder
+    description: Batch transcode videos on your NAS, compare sample encodes and estimate file sizes. Grant access to the source and a writable output folder in app settings. Administrators share one queue. CPU by default. Optional Intel acceleration requires device access and drivers. Simplified Chinese interface.

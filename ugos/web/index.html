@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Orange Encoder</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./preview.css">
+  <script src="./startup.js" defer></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <img src="./icon.png" width="23" height="23" alt="">
+    <h1>Orange Encoder</h1>
+    <span class="system">UGOS Pro</span>
+    <span class="spacer"></span>
+    <button id="directory-access" data-directories class="plain" title="查看目录权限" aria-label="目录权限" data-icon="access" disabled>目录权限</button>
+    <button id="diagnostics" class="plain" title="查看导入与转码失败记录" aria-label="调试日志" data-icon="log"><span>调试日志</span></button>
+    <button id="refresh" class="plain" title="刷新队列" aria-label="刷新队列" data-icon="refresh"></button>
+    <button id="theme" class="plain" aria-label="切换外观"></button>
+    <button id="about" class="plain" title="关于 Orange Encoder" aria-label="关于 Orange Encoder" data-icon="info"></button>
+  </header>
+  <div id="notice" role="alert" hidden>
+    <span id="notice-text"></span>
+    <button class="plain" aria-label="关闭提示" data-icon="close"></button>
+  </div>
+  <nav id="tabs" aria-label="工作区">
+    <button id="queue-tab" aria-pressed="true">视频队列</button>
+    <button id="settings-tab" aria-pressed="false">输出设置</button>
+  </nav>
+  <main>
+    <section id="workspace" aria-label="视频队列">
+      <section id="welcome">
+        <svg class="landscape" aria-hidden="true" viewBox="0 0 910 274" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="var(--summit)"/>
+              <stop offset=".87" stop-color="var(--haze)"/>
+            </linearGradient>
+            <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="var(--lake)"/>
+              <stop offset=".37" stop-color="var(--water)"/>
+              <stop offset=".72" stop-color="var(--glow)"/>
+              <stop offset="1" stop-color="var(--shore)"/>
+            </linearGradient>
+          </defs>
+          <path d="M0 75 75 43 195 80 335 16 480 89 638 0 790 54 910 8V274H0Z" fill="url(#far)"/>
+          <path d="M0 111 121 66 287 122 445 97 590 147 770 56 910 89V274H0Z" fill="url(#lake)"/>
+          <path d="M0 132 141 178 316 225 0 266ZM910 118 751 182 585 235 910 268Z" fill="var(--headland)"/>
+        </svg>
+        <div class="greeting">
+          <svg class="film" aria-hidden="true" width="82" height="72" viewBox="0 0 82 72">
+            <defs>
+              <linearGradient id="reel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ffb052"/>
+                <stop offset="1" stop-color="#e65507"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="4" width="61" height="53" rx="14" fill="#f1b772" opacity=".78" transform="rotate(-7 33 30)"/>
+            <rect x="12" y="10" width="66" height="56" rx="14" fill="url(#reel)" stroke="#ffffff60"/>
+            <path stroke="#ffce89" stroke-width="3.5" d="M23 17h3m9 0h3m9 0h3m9 0h3" stroke-linecap="round"/>
+            <path d="M39 28Q39 26 41 27L57 37Q59 38 57 39L41 49Q39 50 39 48Z" fill="white"/>
+          </svg>
+          <h2>拖入视频，开始转码</h2>
+          <p><span>从绿联文件管理器拖入视频，</span><span>也可以从本机上传。</span></p>
+          <div class="actions">
+            <button data-pick="videos" class="primary" data-icon="plus" disabled>选择视频</button>
+            <button data-upload data-icon="upload" disabled>本机上传</button>
+            <button data-pick="folder" data-icon="folder" disabled>添加文件夹</button>
+          </div>
+          <small>MP4 · MOV · MKV · WebM · AVI</small>
+        </div>
+      </section>
+      <section id="queue" hidden>
+        <div class="toolbar">
+          <h2>视频队列</h2><span id="count"></span>
+          <span class="spacer"></span>
+          <button id="clear" class="plain" title="清理已结束的任务" aria-label="清理已结束的任务" data-icon="trash"><span>清理</span></button>
+          <button data-pick="videos" data-icon="plus">添加视频</button>
+          <button data-upload data-icon="upload" title="从本机上传" aria-label="从本机上传" disabled></button>
+          <button data-pick="folder" data-icon="folder" title="添加文件夹" aria-label="添加文件夹"></button>
+        </div>
+        <div id="cards"></div>
+      </section>
+    </section>
+    <aside id="settings" aria-label="输出设置"></aside>
+  </main>
+  <footer>
+    <div id="destination">
+      <button data-pick="dest" data-icon="folder" disabled>输出位置</button>
+      <span class="clip" id="dest">原文件所在文件夹</span>
+    </div>
+    <div id="parallel-control" hidden>
+      <label for="parallel">并发转码</label>
+      <select id="parallel" disabled>
+        <option value="1">关闭（1）</option>
+        <option value="2">同时 2 条</option>
+        <option value="3">同时 3 条</option>
+      </select>
+      <button id="parallel-help" class="plain" data-icon="info" aria-label="并发转码说明"
+        title="所有管理员共享。调高并发会启动等待中的任务，调低不会打断正在转码的任务。"></button>
+    </div>
+    <span id="status" role="status">正在连接 NAS…</span>
+    <div id="transport">
+      <button id="stop-all" data-icon="stop" hidden>停止全部</button>
+      <button class="primary" id="start" data-icon="play" disabled>开始转码</button>
+    </div>
+  </footer>
+  <input type="file" hidden multiple id="local-files" accept=".mp4,.m4v,.mov,.3gp,.mkv,.webm,.avi,.flv,.ts,.m2ts,.mts,.mpg,.mpeg,.vob,.wmv,.asf,.ogv">
+  <div id="drop-shade" aria-hidden="true"><b>松开以添加视频</b></div>
+  <dialog id="picker" aria-labelledby="picker-title">
+    <div class="dialog-head">
+      <h2 id="picker-title"></h2>
+      <span class="spacer"></span>
+      <button data-directories class="plain" data-icon="access">目录权限</button>
+      <button class="plain" aria-label="关闭" data-icon="close" data-dismiss></button>
+    </div>
+    <div id="upload-zone" hidden>
+      <button data-upload data-icon="upload" class="primary">选择本机视频</button>
+      <span>也可以从绿联文件管理器<br>或本机拖入视频</span>
+    </div>
+    <div id="library-guide">
+      <p id="grant-help">找不到已选目录？点右上角「目录权限」刷新授权，查看目录位置和访问状态。</p>
+      <p id="space-help">上传文件保存在应用空间，卸载时清空。大文件建议直接输出到 NAS 目录。</p>
+    </div>
+    <div id="crumbs" aria-label="当前目录"></div>
+    <div id="explorer"></div>
+    <p id="picker-info" role="status"></p>
+    <div class="dialog-foot">
+      <button id="same-folder">同原片目录</button>
+      <span class="spacer"></span>
+      <button data-dismiss>取消</button>
+      <button id="pick" class="primary">添加</button>
+    </div>
+  </dialog>
+  <dialog id="directories" aria-labelledby="directory-title">
+    <div class="dialog-head">
+      <h2 id="directory-title">目录权限</h2>
+      <button class="plain" aria-label="关闭" data-icon="close" data-dismiss></button>
+    </div>
+    <div class="directory-tools">
+      <input id="directory-search" type="search" aria-label="搜索目录" placeholder="搜索目录名、位置或授权来源" autocomplete="off" spellcheck="false">
+      <button id="directory-refresh" data-icon="refresh">刷新授权</button>
+    </div>
+    <p id="directory-status" role="status"></p>
+    <div id="directory-list"></div>
+    <div class="directory-guide">
+      <b>修改 NAS 目录</b>
+      <p>进入「控制面板 → 关于本机 → 应用 → Orange Encoder」，设置素材目录、输出目录或更多素材目录。保存后请等队列完成，再重启应用。</p>
+      <p class="privacy">所有使用此应用的管理员都能访问已授权的目录。</p>
+    </div>
+    <div class="dialog-foot">
+      <button id="file-manager" class="plain" data-icon="folder">打开文件管理</button>
+      <span class="spacer"></span>
+      <button data-dismiss>关闭</button>
+    </div>
+  </dialog>
+  <dialog id="debug-log" aria-labelledby="debug-title">
+    <div class="dialog-head">
+      <h2 id="debug-title">调试日志</h2>
+      <button class="plain" aria-label="关闭" data-icon="close" data-dismiss></button>
+    </div>
+    <p>显示最近 24 条导入与转码失败记录。重新加载页面会清空本次记录，并列出队列中仍然失败的任务。</p>
+    <pre id="debug-content" tabindex="0" aria-label="导入与转码失败记录"></pre>
+    <p class="privacy">日志包含真实文件名和路径，分享前请检查个人信息。</p>
+    <div class="dialog-foot">
+      <button class="plain" id="debug-clear" data-icon="trash">清空</button>
+      <span class="spacer" role="status" id="debug-status"></span>
+      <button id="debug-copy">复制日志</button>
+      <button class="primary" id="debug-export" data-icon="download">导出 TXT</button>
+    </div>
+  </dialog>
+  <dialog id="matches" aria-labelledby="matches-title">
+    <div class="dialog-head">
+      <h2 id="matches-title">确认 NAS 原片</h2>
+      <button class="plain" aria-label="关闭" data-icon="close" data-dismiss></button>
+    </div>
+    <p>绿联传来的文件位置有变化。请核对文件夹和大小，勾选要加入队列的视频。</p>
+    <div id="matches-list"></div>
+    <div class="dialog-foot">
+      <button data-dismiss>跳过</button>
+      <button id="use-matches" class="primary">添加所选</button>
+    </div>
+  </dialog>
+  <dialog id="transfer" aria-labelledby="transfer-title">
+    <div class="dialog-head"><h2 id="transfer-title"></h2></div>
+    <div id="transfer-body">
+      <b id="transfer-name" class="clip"></b>
+      <progress max="100" aria-label="文件传输进度"></progress>
+      <span role="status" id="transfer-status"></span>
+      <p id="transfer-help"></p>
+    </div>
+    <div class="dialog-foot">
+      <button id="cancel-transfer">取消</button>
+      <button id="retry-upload" class="primary" hidden>重新上传</button>
+    </div>
+  </dialog>
+  <dialog id="message" aria-labelledby="message-title">
+    <div class="dialog-head">
+      <h2 id="message-title"></h2>
+      <button class="plain" aria-label="关闭" data-icon="close" data-dismiss></button>
+    </div>
+    <div id="body"></div>
+    <div class="dialog-foot">
+      <button id="no" data-dismiss>取消</button>
+      <button id="yes" class="primary">知道了</button>
+    </div>
+  </dialog>
+  <noscript>请启用 JavaScript 以使用 Orange Encoder。</noscript>
+</body>
+</html>
