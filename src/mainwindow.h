@@ -7,13 +7,14 @@ namespace oe {
 #ifdef Q_OS_WIN
 namespace fluent {class VersionRow;}
 #endif
-enum class State { Pending, Running, Done, Failed, Canceled };
+enum class State { Pending, Queued, Running, Done, Failed, Canceled };
 struct Version {
     int id = 0;
     Options options;
     bool linked = true;
     State state = State::Pending;
-    QString status, path, details;
+    QString status, path, details, targetDir;
+    int percent = 0;
 };
 struct Clip {
     Media media;
@@ -38,6 +39,9 @@ protected:
     void dropEvent(QDropEvent *event) override;
 private:
     void setup();
+    bool canImport() const;
+    bool editable(const Version &v) const;
+    bool pendingOnly() const;
     void chooseFiles();
     void readNext();
     void probeEnded(bool success);
@@ -55,6 +59,8 @@ private:
     void reveal(const QString &path);
     void enqueue(int onlyId=0);
     void startNext();
+    void startOutput(int id);
+    void updateProgress();
     void cancelQueue();
     void finishRun();
     void notify(const QString &msg, bool warning=false);
@@ -68,14 +74,15 @@ private:
     QWidget *versionLine(int i,int j);
     QList<Clip> clips;
     Options batch;
-    Runner worker;
+    QHash<int,Runner*> active;
+    int parallelLimit=1;
     QProcess probe;
     QTimer probeTimeout;
     QQueue<QString> inputs;
     QString probing, lastFolder;
     std::optional<Media> importing;
     QStringList badFiles, deferredImports;
-    int serial=0, selected=0, runningId=0, total=0, finished=0, failed=0;
+    int serial=0, selected=0, total=0, finished=0, failed=0;
     bool encoding=false, stopping=false, closing=false;
     QQueue<int> queue;
     SettingsPanel *panel=nullptr;
@@ -91,7 +98,8 @@ private:
     QHash<int,QPushButton*> actions;
     QHash<int,QComboBox*> formats;
 #ifdef Q_OS_WIN
-    QPushButton *addFolder;
+    QPushButton *addFolder,*stopAll;
+    QComboBox *parallel;
     QWidget *notification;
     QHash<int,fluent::VersionRow*> versionRows;
     bool hasResults=false;

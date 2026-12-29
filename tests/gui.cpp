@@ -260,6 +260,8 @@ int main(int argc,char **argv) {
     auto *queue=window.findChild<QWidget*>("queue");
     auto *footer=window.findChild<QWidget*>("footer");
     REQUIRE(queue&&footer);
+    auto *parallel=window.findChild<QComboBox*>("parallelLimit");
+    REQUIRE(parallel&&parallel->isVisible()&&parallel->count()==3&&parallel->currentIndex()==0);
     auto *header=window.findChild<QWidget*>("header");
     REQUIRE(header&&header->height()==44&&runner->width()==364&&footer->height()==60);
     REQUIRE(queue->x()==16&&runner->x()-queue->geometry().right()==15);
@@ -680,7 +682,8 @@ int main(int argc,char **argv) {
     cap("batch");
     REQUIRE(button("开始转码"));button("开始转码")->click();
 #ifdef Q_OS_WIN
-    REQUIRE(!runner->isVisible()&&!button("添加视频")&&button("关闭提示"));
+    REQUIRE(!runner->isVisible()&&button("添加视频")&&button("添加视频")->isEnabled()&&button("关闭提示"));
+    REQUIRE(button("添加文件夹")&&button("添加文件夹")->isEnabled()&&parallel->isEnabled());
     REQUIRE(window.findChild<QProgressBar*>("queueProgress")->isVisible());
     // Rows are created during the click and shown on the next layout pass.
     REQUIRE(wait([&]{
@@ -770,6 +773,169 @@ int main(int argc,char **argv) {
     closeWindow->trigger();
     REQUIRE(!window.isVisible());
 #elif defined(Q_OS_WIN)
+    {
+        // Use real, CPU-only VP9 jobs. Remux the short fixture on a loop so
+        // even a fast machine has time to append inputs while it encodes.
+        QTemporaryDir work(scratch.absoluteFilePath("parallel-XXXXXX"));
+        REQUIRE(work.isValid());
+        const auto first=work.filePath("海岸线 01.mkv");
+        const auto second=work.filePath("海岸线 02.mkv");
+        const auto third=work.filePath("海岸线 03.mkv");
+        const auto fourth=work.filePath("海岸线 04.mkv");
+        REQUIRE(QProcess::execute(oe::tool("ffmpeg"),{"-nostdin","-n","-v","error",
+            "-stream_loop","11","-i",samples[0],"-map","0:v:0","-c:v","copy","-t","36",first})==0);
+        REQUIRE(QFile::copy(first,second)&&QFile::copy(first,third)&&QFile::copy(first,fourth));
+        auto tempDirs=[&]{
+            return QDir(work.path()).entryList({".orange-*"},QDir::Dirs|QDir::Hidden,QDir::Name);
+        };
+        auto running=[&]{
+            QList<QProgressBar*> active;
+            for(auto *strip:queue->findChildren<QProgressBar*>("clipProgress"))
+                if(strip->isVisible())active<<strip;
+            return active;
+        };
+        REQUIRE(combo("整批预设"));
+        activate(combo("整批预设"),3);
+        window.addPaths({first});
+        REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
+        button("开始转码")->click();
+        REQUIRE(wait([&]{return running().size()==1&&running().first()->value()>0;}));
+        const auto original=tempDirs();
+        REQUIRE(original.size()==1);
+        const auto beforeDrop=running().first()->value();
+        auto *stop=window.findChild<QPushButton*>("stopAll");
+        REQUIRE(stop&&stop->isVisible()&&stop->isEnabled()&&parallel->isEnabled());
+
+        // The first input is deliberately repeated. Rebuilding the cards
+        // must preserve its progress and must not restart or duplicate it.
+        QMimeData extra;
+        extra.setUrls({QUrl::fromLocalFile(first),QUrl::fromLocalFile(second),QUrl::fromLocalFile(third)});
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        QDragEnterEvent more(QPointF(80,80),Qt::CopyAction,&extra,Qt::LeftButton,Qt::NoModifier);
+#else
+        QDragEnterEvent more(QPoint(80,80),Qt::CopyAction,&extra,Qt::LeftButton,Qt::NoModifier);
+#endif
+        QApplication::sendEvent(&window,&more);
+        REQUIRE(more.isAccepted());
+        QDropEvent append(QPointF(80,80),Qt::CopyAction,&extra,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(&window,&append);
+        REQUIRE(append.isAccepted());
+        REQUIRE(wait([&]{return button("加入转码")&&button("加入转码")->isEnabled()
+            &&queue->findChildren<QFrame*>("card").size()==3;}));
+        REQUIRE(running().size()==1&&running().first()->value()>=beforeDrop&&tempDirs()==original);
+        REQUIRE(runner->isVisible()&&runner->isEnabled());
+        cap("parallel-append");
+        button("加入转码")->click();
+        idle();
+        REQUIRE(running().size()==1&&tempDirs()==original);
+        activate(parallel,1);
+        REQUIRE(wait([&]{
+            const auto active=running();
+            return active.size()==2&&active[0]->value()>0&&active[1]->value()>0;
+        }));
+        const auto both=tempDirs();
+        REQUIRE(both.size()==2&&both.contains(original.first()));
+        cap("parallel");
+        window.resize(910,480);cap("parallel-compact");
+        REQUIRE(window.size()==QSize(910,480)&&!stop->visibleRegion().isEmpty()
+            &&!parallel->visibleRegion().isEmpty()&&button("添加视频")&&button("添加视频")->isEnabled());
+        window.resize(standard);
+
+        activate(parallel,0);
+        idle();
+        REQUIRE(running().size()==2&&tempDirs()==both);
+        const auto liveCards=queue->findChildren<QFrame*>("card");
+        REQUIRE(liveCards.size()==3);
+        auto *cancel=liveCards[1]->findChild<QPushButton*>("cancelItem");
+        REQUIRE(cancel&&cancel->isVisible()&&cancel->isEnabled());
+        const auto beforeCancel=running().first()->value();
+        cancel->click();
+        REQUIRE(wait([&]{return running().size()==1&&tempDirs()==original
+            &&running().first()->value()>beforeCancel;}));
+        // The third output is still waiting. Append a fourth without
+        // resubmitting the canceled output, then fill all three slots.
+        window.addPaths({fourth});
+        REQUIRE(wait([&]{return button("加入转码")&&button("加入转码")->isEnabled();}));
+        button("加入转码")->click();
+        activate(parallel,2);
+        REQUIRE(wait([&]{
+            const auto current=running();
+            if(current.size()!=3||tempDirs().size()!=3)return false;
+            for(auto *bar:current)if(bar->value()<=0)return false;
+            return true;
+        }));
+        cap("parallel-three");
+        stop->click();
+        REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled()
+            &&running().isEmpty()&&tempDirs().isEmpty();}));
+        REQUIRE(QDir(work.path()).entryList({"*.webm"},QDir::Files).isEmpty());
+        REQUIRE(button("重试")&&button("清空"));
+        button("清空")->click();idle();
+        // The test application redirects all INI settings to scratch.
+        {
+            oe::MainWindow reopened;
+            auto *saved=reopened.findChild<QComboBox*>("parallelLimit");
+            REQUIRE(saved&&saved->currentIndex()==2);
+        }
+        // A second version of a running source shares the card but must
+        // have its own progress strip, temporary file and final filename.
+        const auto shared=work.filePath("双版本.mkv");
+        REQUIRE(QProcess::execute(oe::tool("ffmpeg"),{"-nostdin","-n","-v","error",
+            "-i",first,"-map","0:v:0","-c:v","copy","-t","12",shared})==0);
+        activate(parallel,1);
+        window.resize(910,480);
+        window.addPaths({shared});
+        REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();}));
+        button("开始转码")->click();
+        REQUIRE(wait([&]{return running().size()==1&&button("版本")&&tempDirs().size()==1;}));
+        button("版本")->click();
+        REQUIRE(wait([&]{return combo("版本 2 的预设")&&button("加入转码");}));
+        activate(combo("版本 2 的预设"),0);
+        idle();
+        REQUIRE(window.size()==QSize(910,480)&&button("加入转码")&&button("加入转码")->isEnabled());
+        const auto controls=footer->findChildren<QWidget*>(QString(),Qt::FindDirectChildrenOnly);
+        for(auto *item:controls){
+            if(!item->isVisible()||item->geometry().isEmpty())continue;
+            REQUIRE(footer->rect().contains(item->geometry()));
+            for(auto *other:controls)
+                if(other!=item&&other->isVisible())REQUIRE(!item->geometry().intersects(other->geometry()));
+        }
+        cap("parallel-append-compact");
+        button("加入转码")->click();
+        REQUIRE(wait([&]{
+            const auto active=running();
+            return active.size()==2&&active[0]->value()>0&&active[1]->value()>0;
+        }));
+        REQUIRE(queue->findChildren<QFrame*>("card").size()==1&&tempDirs().size()==2);
+        const auto strips=running();
+        const auto stripBox=[&](QProgressBar *s){return QRect(s->mapTo(queue,QPoint()),s->size());};
+        REQUIRE(strips[0]->parentWidget()!=strips[1]->parentWidget());
+        REQUIRE(!stripBox(strips[0]).intersects(stripBox(strips[1])));
+        cap("parallel-versions");
+        // Leave a new input unsubmitted until both earlier outputs
+        // finish. Editing the batch must not silently queue them again.
+        window.addPaths({second});
+        REQUIRE(wait([&]{return button("加入转码")&&button("加入转码")->isEnabled();}));
+        REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();},60000));
+        activate(combo("整批预设"),0);
+        idle();
+        int doneRows=0;
+        for(auto *msg:queue->findChildren<QLabel*>("ok"))
+            if(msg->isVisible()&&msg->property("finished").toBool())++doneRows;
+        REQUIRE(doneRows==2);
+        REQUIRE(tempDirs().isEmpty());
+        const QDir outputs(work.path());
+        const auto files=outputs.entryList({"*.webm"},QDir::Files);
+        REQUIRE(files.size()==2&&outputs.entryList({"* (2).webm"},QDir::Files).size()==1);
+        for(const auto &file:files)
+            REQUIRE(QProcess::execute(oe::tool("ffmpeg"),{"-nostdin","-v","error","-xerror",
+                "-i",outputs.filePath(file),"-map","0:v:0","-f","null","-"})==0);
+        REQUIRE(button("清空"));
+        button("清空")->click();idle();
+        window.resize(standard);
+        activate(parallel,0);
+        qInfo()<<"Windows live import, saved parallel limit, cancellation and same-source outputs PASS";
+    }
     // Keep the extra inputs separate from the eight queue outputs checked by smoke.py.
     QTemporaryDir clips(scratch.absoluteFilePath("scroll-XXXXXX"));
     REQUIRE(clips.isValid());

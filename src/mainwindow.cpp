@@ -209,43 +209,6 @@ MainWindow::MainWindow(){
     });
     probeTimeout.setSingleShot(true);
     connect(&probeTimeout,&QTimer::timeout,this,[this]{probe.kill();});
-    connect(&worker,&Runner::progress,this,[this](int pct,const QString &detail){
-        progress->setValue(finished*100+pct);
-#ifdef Q_OS_WIN
-        if(auto *row=versionRows.value(runningId))row->owner->setProgress(pct);
-        // A dismissed InfoBar stays dismissed until the next operation.
-        const auto readable=encoderDetail(worker.encoder(),detail);
-        const auto status=QString("正在依次处理队列 · 已完成 %1 个输出 · %2").arg(finished-failed).arg(readable);
-        notice->setText(status);notice->setToolTip(detail);
-#endif
-        if(auto *v=version(runningId)){
-#ifdef Q_OS_WIN
-            v->status=QString("%1% · ").arg(pct)+encodingStatus(readable,worker,pct,owner(runningId)->media.duration);
-#else
-            v->status=QString("%1%  ·  ").arg(pct)+detail;
-#endif
-            showStatus(runningId);
-        }
-        summary->setText(QString("正在处理 %1 / %2  ·  %3%").arg(finished+1).arg(total).arg(pct));
-    });
-    connect(&worker,&Runner::completed,this,[this](bool ok,const QString &why,const QString &path){
-        if(closing)return;
-        if(auto *v=version(runningId)){
-            v->state=ok?State::Done:why=="已取消"?State::Canceled:State::Failed;
-            v->status=why;v->path=path;v->details=worker.diagnostics();
-#ifdef Q_OS_WIN
-            if(ok){
-                v->status=outputSummary(owner(v->id)->media.bytes,path);
-                v->details=why+"\n"+v->details;
-            }
-            if(auto *row=versionRows.value(runningId))row->owner->setRunning(row,false);
-#endif
-            if(!ok)++failed;
-            showStatus(v->id);
-        }
-        ++finished;runningId=0;
-        QTimer::singleShot(0,this,&MainWindow::startNext);
-    });
     rebuild();
     if(tool("ffmpeg").isEmpty()||tool("ffprobe").isEmpty())
         notify("缺少转码组件，请重新安装或完整解压应用。",true);
@@ -257,7 +220,7 @@ MainWindow::~MainWindow(){
 void MainWindow::closeEvent(QCloseEvent *e){
     if(encoding){
         QMessageBox box(QMessageBox::Question,"退出 Orange Encoder",
-            "停止当前任务并退出？已完成的文件将保留。",QMessageBox::NoButton,this);
+            "停止所有转码任务并退出？已完成的文件将保留。",QMessageBox::NoButton,this);
 #ifdef Q_OS_WIN
         fluent::styleWindow(&box);
 #endif
@@ -267,7 +230,9 @@ void MainWindow::closeEvent(QCloseEvent *e){
         box.exec();
         if(box.clickedButton()!=stop){e->ignore();return;}
     }
-    closing=true;worker.cancel();probe.kill();e->accept();
+    closing=true;
+    for(auto *runner:active.values())runner->cancel();
+    probe.kill();e->accept();
 }
 #ifdef Q_OS_WIN
 void MainWindow::resizeEvent(QResizeEvent *event){
@@ -506,7 +471,37 @@ void MainWindow::setup(){
     folderReset=button("恢复默认","small");f->addWidget(folderReset);
     connect(folderReset,&QPushButton::clicked,this,[this]{lastFolder.clear();updateSummary();});
     connect(folder,&QPushButton::clicked,this,&MainWindow::chooseFolder);
+#ifdef Q_OS_WIN
+    auto *parallelLabel=text("并发转码","muted");
+    parallel=combo();
+    parallel->setObjectName("parallelLimit");
+    parallel->setAccessibleName("并发转码");
+    parallelLabel->setBuddy(parallel);
+    parallel->addItems({"关闭（1 条）","同时 2 条","同时 3 条"});
+    parallel->setFixedWidth(122);
+    parallel->setToolTip("调高上限会启动等待中的任务。调低不会中断已开始的任务。\n同时转码多条视频会增加处理器、显卡和内存占用。");
+    auto *prefs=new QSettings(QSettings::IniFormat,QSettings::UserScope,"Orange Encoder","Queue",this);
+    const int saved=prefs->value("parallelLimit",1).toInt();
+    if(saved>=1&&saved<=parallel->count())parallelLimit=saved;
+    parallel->setCurrentIndex(parallelLimit-1);
+    connect(parallel,&QComboBox::currentIndexChanged,this,[this,prefs](int index){
+        if(index<0)return;
+        parallelLimit=index+1;
+        prefs->setValue("parallelLimit",parallelLimit);
+        prefs->sync();
+        if(encoding)startNext();
+        else updateSummary();
+        if(prefs->status()!=QSettings::NoError)notify("无法保存并发设置，本次选择只在当前窗口生效。",true);
+    });
+    f->addWidget(parallelLabel);f->addWidget(parallel);
+#endif
     summary=text({},"muted");f->addWidget(summary);f->addSpacing(4);
+#ifdef Q_OS_WIN
+    stopAll=button("停止全部","stopAll","stop");
+    stopAll->setToolTip("停止正在转码和等待中的任务，保留已导出的文件");
+    connect(stopAll,&QPushButton::clicked,this,&MainWindow::cancelQueue);
+    f->addWidget(stopAll);
+#endif
     go=button("开始转码","primary","play");
 #ifdef Q_OS_WIN
     go->setMinimumWidth(138);
@@ -515,7 +510,11 @@ void MainWindow::setup(){
     go->setMinimumWidth(155);
 #endif
     f->addWidget(go);
+#ifdef Q_OS_WIN
+    connect(go,&QPushButton::clicked,this,[this]{enqueue();});
+#else
     connect(go,&QPushButton::clicked,this,[this]{if(encoding)cancelQueue();else enqueue();});
+#endif
     root->addWidget(footer);
     open->setFocus(Qt::OtherFocusReason);
 #ifdef Q_OS_MACOS
@@ -532,11 +531,11 @@ void MainWindow::setup(){
 #else
     auto *shortcut=new QShortcut(QKeySequence::Open,this);connect(shortcut,&QShortcut::activated,this,&MainWindow::chooseFiles);
 #ifdef Q_OS_WIN
-    new QShortcut(QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O),this,[this,dir]{if(!encoding)dir->click();});
+    new QShortcut(QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_O),this,[this,dir]{if(canImport())dir->click();});
     new QShortcut(QKeySequence(Qt::CTRL|Qt::Key_W),this,[this]{close();});
 #endif
 #endif
-    auto *esc=new QShortcut(QKeySequence(Qt::Key_Escape),this);connect(esc,&QShortcut::activated,this,[this]{if(!encoding)selectPanel(0);});
+    auto *esc=new QShortcut(QKeySequence(Qt::Key_Escape),this);connect(esc,&QShortcut::activated,this,[this]{if(selected)selectPanel(0);});
 }
 
 void MainWindow::notify(const QString &s,bool warning){
@@ -552,8 +551,28 @@ void MainWindow::notify(const QString &s,bool warning){
     notification->setVisible(!s.isEmpty());
 #endif
 }
+bool MainWindow::canImport() const{
+#ifdef Q_OS_WIN
+    return !closing;
+#else
+    return !closing&&!encoding;
+#endif
+}
+bool MainWindow::editable(const Version &v) const{
+    return !encoding||(canImport()&&v.state==State::Pending);
+}
+// Finishing the last running task must not expand the scope of an edit
+// in progress to include earlier results. Explicit per-row edits still work.
+bool MainWindow::pendingOnly() const{
+#ifdef Q_OS_WIN
+    if(encoding)return true;
+    for(const auto &clip:clips)for(const auto &v:clip.versions)
+        if(v.state==State::Pending)return true;
+#endif
+    return false;
+}
 void MainWindow::chooseFiles(){
-    if(encoding)return;
+    if(!canImport())return;
     const QString filter="视频文件 (*."+extensions().join(" *.")+");;所有文件 (*)";
     addPaths(QFileDialog::getOpenFileNames(this,"添加视频",{},filter));
 }
@@ -563,21 +582,21 @@ void MainWindow::highlightDrop(bool active){
     area->style()->unpolish(area);area->style()->polish(area);area->update();
 }
 void MainWindow::dragEnterEvent(QDragEnterEvent *e){
-    if(!encoding && e->mimeData()->hasUrls()){
+    if(canImport() && e->mimeData()->hasUrls()){
         e->acceptProposedAction();highlightDrop(true);
     }
 }
 void MainWindow::dragLeaveEvent(QDragLeaveEvent *e){highlightDrop(false);e->accept();}
 void MainWindow::dropEvent(QDropEvent *e){
     highlightDrop(false);
-    if(encoding)return;
+    if(!canImport())return;
     QStringList files;
     for(const auto &url:e->mimeData()->urls())if(url.isLocalFile())files<<url.toLocalFile();
     addPaths(files);e->acceptProposedAction();
 }
 void MainWindow::addPaths(const QStringList &paths){
     if(closing||paths.isEmpty())return;
-    if(encoding){
+    if(!canImport()){
         deferredImports+=paths;
         notify("新视频将在当前批次结束后添加。");
         return;
@@ -663,22 +682,23 @@ void MainWindow::reset(){
     clips.clear();selected=0;panel->edit(batch,nullptr,{});notify({});rebuild();
 }
 void MainWindow::removeClip(int i){
-    if(encoding || i<0 || i>=clips.size())return;
+    if(i<0||i>=clips.size())return;
+    for(const auto &v:clips[i].versions)if(!editable(v))return;
     if(owner(selected)==&clips[i]){selected=0;panel->edit(batch,nullptr,{});}
     clips.removeAt(i);
     if(clips.isEmpty()){selected=0;panel->edit(batch,nullptr,{});}
     notify({});rebuild();
 }
 void MainWindow::addVersion(int i){
-    if(encoding || i<0 || i>=clips.size())return;
+    if(!canImport()||i<0||i>=clips.size())return;
     Version v;
     v.id=++serial;v.linked=false;
     v.options=fromPreset(clips[i].versions.first().options.codec=="prores"?0:5);
     clips[i].versions.append(v);selectPanel(v.id);
 }
 void MainWindow::setOptions(int id,const Options &o,bool link){
-    if(encoding)return;
     if(auto *v=version(id)){
+        if(!editable(*v))return;
         const bool reuse=v->linked==link&&v->options.format==o.format&&v->options.codec==o.codec;
         *v=Version();v->id=id;v->linked=link;v->options=o;
         if(selected==id&&sender()!=panel){
@@ -697,14 +717,17 @@ void MainWindow::setOptions(int id,const Options &o,bool link){
 Clip *MainWindow::previewClip(){
     if(encoding||!probing.isEmpty())return nullptr;
     if(selected>0)return owner(selected);
-    for (auto &c:clips)
-        for(const auto &v:c.versions)if(v.linked)return &c;
+    const bool pending=pendingOnly();
+    for(auto &c:clips)for(const auto &v:c.versions)
+        if(v.linked&&(!pending||v.state==State::Pending))return &c;
     return nullptr;
 }
 void MainWindow::applyBatch(const Options &o){
     const bool reuse=batch.format==o.format&&batch.codec==o.codec;
     batch=o;
-    for(auto &c:clips)for(auto &v:c.versions)if(v.linked){
+    const bool pending=pendingOnly();
+    for(auto &c:clips)for(auto &v:c.versions){
+        if(!v.linked||(pending&&v.state!=State::Pending))continue;
         const int id=v.id;
         v=Version();v.id=id;v.options=batch;
         if(reuse)renderStatus(v);
@@ -713,9 +736,10 @@ void MainWindow::applyBatch(const Options &o){
     else rebuild();
 }
 void MainWindow::selectPanel(int id){
-    if(encoding)return;
+    auto *v=version(id);
+    if(id&&(!v||!editable(*v)))return;
     selected=id;
-    if(auto *v=version(id)){
+    if(v){
         Clip *c=owner(id);
         const int index=int(v-&c->versions[0])+1;
         panel->edit(v->options,&c->media,fileLabel(c->media.path)+QString(" · 版本 %1").arg(index));
@@ -744,7 +768,8 @@ void MainWindow::reveal(const QString &path){
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 void MainWindow::updateEstimates(){
-    if(encoding)return;
+    if(encoding&&panel->isHidden())return;
+    const bool pending=!selected&&pendingOnly();
     SizeEstimate totalSize;
     // A batch change only applies to linked outputs. A shared source occupies
     // disk once, even when two of its outputs are linked to the same slider.
@@ -752,6 +777,7 @@ void MainWindow::updateEstimates(){
         bool counted=false;
         for(const auto &v:clip.versions){
             if(selected?v.id!=selected:!v.linked)continue;
+            if(pending&&v.state!=State::Pending)continue;
             const auto part=estimateSize(clip.media,v.options,clip.samples);
             totalSize.include(part,!counted);
             counted=true;
@@ -771,24 +797,27 @@ void MainWindow::updateEstimates(){
     panel->showEstimate(totalSize,!clips.isEmpty());
 }
 void MainWindow::updateSummary(){
-    int count=0,pending=0,done=0;
-    for(const auto &c:clips)for(const auto &v:c.versions){
+    int count=0,pending=0,done=0,canceled=0;
+    for(const auto &c:std::as_const(clips))for(const auto &v:c.versions){
         ++count;
         if(v.state==State::Done)++done;
-        if(v.state==State::Pending||v.state==State::Canceled)++pending;
+        if(v.state==State::Pending)++pending;
+        if(v.state==State::Canceled)++canceled;
     }
     stage->setCurrentIndex(clips.isEmpty()?0:1);
     fileTools->setVisible(!clips.isEmpty());
     numFiles->setText(QString::number(clips.size()));
     const bool idle=!encoding&&probing.isEmpty();
-    clear->setEnabled(idle);choose->setEnabled(!encoding);
+    clear->setEnabled(idle);choose->setEnabled(canImport());
+    const bool settingsVisible=!encoding||(canImport()&&pending>0);
+    panel->setVisible(settingsVisible);
 #ifdef Q_OS_WIN
-    clear->setVisible(!encoding);choose->setVisible(!encoding);addFolder->setVisible(!encoding);
-    const auto role=encoding?"secondary":"primary";
-    if(go->objectName()!=role){
-        go->setObjectName(role);
-        go->style()->unpolish(go);go->style()->polish(go);
-    }
+    clear->setVisible(!encoding);
+    stopAll->setVisible(encoding);
+    stopAll->setEnabled(!stopping);
+    stopAll->setText(stopping?"正在停止":"停止全部");
+    go->setVisible(!encoding||pending>0);
+    parallel->setEnabled(!stopping);
 #endif
 #ifdef Q_OS_MACOS
     openFilesAction->setEnabled(!encoding);
@@ -797,32 +826,40 @@ void MainWindow::updateSummary(){
     auto *source=previewClip();
     panel->setPreviewSource(source?fileLabel(source->media.path):QString());
     updateEstimates();
-    folderReset->setVisible(!lastFolder.isEmpty());folderReset->setEnabled(!encoding);folder->setEnabled(!encoding);
+    folderReset->setVisible(!lastFolder.isEmpty());
+    folderReset->setEnabled(settingsVisible);folder->setEnabled(settingsVisible);
+    folder->setToolTip(encoding?"选择新任务的输出目录，已提交的任务保持原位置":"选择输出目录");
     const QString dest=(lastFolder.isEmpty()?QString("原文件所在文件夹"):QDir::toNativeSeparators(lastFolder));
     destination->setText(dest);destination->setToolTip(dest);
-    go->setEnabled(encoding?!stopping:idle&&count>0);
     progress->setVisible(encoding);
 #ifdef Q_OS_WIN
     summary->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
-    summary->setMinimumWidth(encoding?summary->fontMetrics().horizontalAdvance(
-        QString("正在处理 %1 / %1  ·  100%").arg(total))+4:0);
-#endif
+    go->setEnabled(!stopping&&probing.isEmpty()&&(encoding?pending>0:count>0));
+    if(encoding){
+        go->setText("加入转码");
+        updateProgress();
+        return;
+    }
+#else
+    go->setEnabled(encoding?!stopping:idle&&count>0);
     if(encoding){
         go->setText(stopping?"正在停止":"停止全部");setGlyph(go,"stop");
         return;
     }
+#endif
     setGlyph(go,"play");
-    go->setText(count&&done==count?"再次转码":count&&!pending?"重试失败项":"开始转码");
+    go->setText(count&&done==count?"再次转码":count&&!pending&&!canceled?"重试失败项":"开始转码");
     if(clips.isEmpty())summary->setText(probing.isEmpty()?"":"正在读取视频…");
     else summary->setText(QString("%1 段视频   ·   %2 个输出").arg(clips.size()).arg(count)
-        +(done?QString("   ·   已完成 %1 个").arg(done):"   ·   依次处理"));
+        +(done?QString("   ·   已完成 %1 个").arg(done):parallelLimit==1?"   ·   依次处理":""));
 }
 
 QWidget *MainWindow::versionLine(int i,int j){
     const auto &v=clips[i].versions[j];
     const int id=v.id;
+    const bool locked=!editable(v);
 #ifdef Q_OS_WIN
-    auto *wrap=new fluent::VersionRow(j>0,encoding,hasResults);
+    auto *wrap=new fluent::VersionRow(j>0,locked,hasResults);
     versionRows.insert(id,wrap);
     auto *line=new QHBoxLayout;
     wrap->line->insertLayout(0,line,1);
@@ -881,13 +918,13 @@ QWidget *MainWindow::versionLine(int i,int j){
         line->addWidget(new Elide(QString("版本 %1").arg(j+1),"muted"),1);
 #endif
     }
-    if(!encoding){
+    if(!locked){
         auto *options=combo();
         formats.insert(id,options);
         options->setObjectName("inline");
         options->setAccessibleName(QString("版本 %1 的预设").arg(j+1));
         options->addItem("跟随整批");
-        options->setItemData(0,planLabel(batch),Qt::UserRole+1);
+        options->setItemData(0,planLabel(v.linked?v.options:batch),Qt::UserRole+1);
         for(const auto &p:presets())options->addItem(formatName(p.format)+"  /  "+codecName(p.codec));
         int idx=matchingPreset(v.options)+1;
         if(!idx){options->addItem(planLabel(v.options));idx=options->count()-1;}
@@ -916,7 +953,7 @@ QWidget *MainWindow::versionLine(int i,int j){
     auto *msg=new Elide({},"muted");
     msg->wholeParts=true;
 #ifdef Q_OS_WIN
-    if(!encoding)msg->setContentsMargins(8,0,0,0);
+    if(!locked)msg->setContentsMargins(8,0,0,0);
     msg->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
 #else
     msg->setContentsMargins(5,0,0,0);
@@ -931,29 +968,37 @@ QWidget *MainWindow::versionLine(int i,int j){
     connect(action,&QPushButton::clicked,this,[this,id]{
         auto *v=version(id);if(!v)return;
         if(v->state==State::Done)reveal(v->path);
-        else if(v->state==State::Running)worker.cancel();
+        else if(v->state==State::Running){
+            if(auto *runner=active.value(id))runner->cancel();
+        }
         else if(v->state==State::Failed)showDetails(id);
         else if(!encoding)enqueue(id);
-        else if(v->state==State::Pending&&queue.removeOne(id)){
+        else if(v->state==State::Queued&&queue.removeOne(id)){
             v->state=State::Canceled;v->status="已取消";++finished;++failed;showStatus(id);
+            updateProgress();
         }
     });
     tools->addWidget(action);renderStatus(v);
-    if(!encoding){
+    if(!locked){
         auto *edit=button("","tool","sliders");
         edit->setCheckable(true);edit->setChecked(id==selected);
         edit->setAccessibleName(QString("版本 %1 高级设置").arg(j+1));
         edit->setToolTip(id==selected?"返回整批设置":"单独设置这个版本");
         connect(edit,&QPushButton::clicked,this,[this,id]{selectPanel(id==selected?0:id);});
         tools->addWidget(edit);
-        if(j==0){
-            auto *extra=button("版本","small","plus");extra->setToolTip("为这段视频再添加一个输出版本");
+    }
+    if(j==0&&canImport()){
+        auto *extra=button("版本","small","plus");extra->setToolTip("为这段视频再添加一个输出版本");
 #ifdef Q_OS_WIN
-            wrap->extra=extra;
-            extra->setAccessibleName("版本");
+        wrap->extra=extra;
+        extra->setAccessibleName("版本");
 #endif
-            connect(extra,&QPushButton::clicked,this,[this,i]{addVersion(i);});tools->addWidget(extra);
+        connect(extra,&QPushButton::clicked,this,[this,i]{addVersion(i);});tools->addWidget(extra);
+    }
+    if(!locked){
+        if(j==0){
             auto *remove=button("","tool","close");remove->setToolTip("移出队列");remove->setAccessibleName("移除 "+fileLabel(m.path));
+            for(const auto &item:c.versions)if(!editable(item))remove->setEnabled(false);
             connect(remove,&QPushButton::clicked,this,[this,i]{removeClip(i);});tools->addWidget(remove);
         }else{
             auto *remove=button("移除","small","close");
@@ -965,6 +1010,8 @@ QWidget *MainWindow::versionLine(int i,int j){
 #endif
             remove->setToolTip("从队列中移除当前版本，保留已导出的文件");
             connect(remove,&QPushButton::clicked,this,[this,i,id]{
+                const auto *item=version(id);
+                if(!item||!editable(*item))return;
                 clips[i].versions.removeIf([id](const Version &v){return v.id==id;});
                 if(selected==id){selected=0;panel->edit(batch,nullptr,{});}
                 rebuild();
@@ -990,18 +1037,28 @@ void MainWindow::renderStatus(const Version &item){
     case State::Done: label="打开目录";role="ok";break;
     case State::Canceled: if(!encoding)label="重试";break;
     case State::Failed: role="err";label="详情";break;
+    case State::Queued:info="等待中";label="取消";break;
     case State::Pending:
-        if(encoding&&queue.contains(id)){info="等待中";label="取消";}
-        else info=(v->linked?QString("跟随整批  ·  "):QString())+description(v->options);
+        info=(v->linked?QString("跟随整批  ·  "):QString())+description(v->options);
         break;
     }
 #ifdef Q_OS_WIN
     message->setProperty("finished",v->state==State::Done);
-    if(v->state==State::Pending&&!encoding&&!v->linked)role="accent";
+    if(v->state==State::Pending&&!v->linked)role="accent";
     if(v->state==State::Running)info=info.simplified();
     versionRows.value(id)->setAction(label);
 #endif
     setLabel(message,info,role);
+    if(v->state==State::Running||v->state==State::Queued){
+        auto detail=info;
+#ifdef Q_OS_WIN
+        if(auto *runner=active.value(id)){
+            const auto name=encoderDetail(runner->encoder(),runner->encoder());
+            if(!name.isEmpty()&&!info.contains(name))detail+="\n"+name;
+        }
+#endif
+        message->setToolTip(detail+"\n输出到 "+QDir::toNativeSeparators(v->targetDir));
+    }
     if(v->state==State::Done)message->setToolTip(info+"\n"+QDir::toNativeSeparators(v->path)+"\n"+v->details);
 #ifndef Q_OS_WIN
     action->setText(label);action->setVisible(!label.isEmpty());
@@ -1011,8 +1068,15 @@ void MainWindow::renderStatus(const Version &item){
 QWidget *MainWindow::clipCard(int i){
 #ifdef Q_OS_WIN
     auto *card=new fluent::ClipCard(encoding);
-    for(int j=0;j<clips[i].versions.size();++j)
-        card->add(static_cast<fluent::VersionRow*>(versionLine(i,j)));
+    for(int j=0;j<clips[i].versions.size();++j){
+        auto *row=static_cast<fluent::VersionRow*>(versionLine(i,j));
+        card->add(row);
+        const auto &v=clips[i].versions[j];
+        if(v.state==State::Running){
+            card->setRunning(row,true);
+            card->setProgress(row,v.percent);
+        }
+    }
 #else
     auto *card=widget("card");
     auto *layout=new QVBoxLayout(card);
@@ -1047,7 +1111,6 @@ void MainWindow::rebuild(){
     }
 #endif
     list->addStretch();
-    panel->setVisible(!encoding);
     updateSummary();
     QTimer::singleShot(0,scroll,[this,oldScroll]{
         scroll->verticalScrollBar()->setValue(oldScroll);
@@ -1078,51 +1141,129 @@ void MainWindow::showDetails(int id){
 #endif
 }
 void MainWindow::enqueue(int onlyId){
-    if(encoding||!probing.isEmpty())return;
+    if(!canImport()||stopping||!probing.isEmpty()||(encoding&&onlyId))return;
+    const bool append=encoding;
+    const bool pending=!onlyId&&pendingOnly();
     bool allDone=true;
-    for(const auto &clip:clips)for(const auto &v:clip.versions)
+    for(const auto &clip:std::as_const(clips))for(const auto &v:clip.versions)
         if(v.state!=State::Done)allDone=false;
-    queue.clear();
+    const int before=queue.size();
     for(auto &clip:clips)for(auto &v:clip.versions){
-        if(onlyId && v.id!=onlyId)continue;
+        if(onlyId&&v.id!=onlyId)continue;
+        // Appending never resubmits a failed, canceled or already committed output.
+        if(pending&&v.state!=State::Pending)continue;
         if(!onlyId&&!allDone&&v.state==State::Done)continue;
-        v.state=State::Pending;v.status.clear();v.path.clear();v.details.clear();queue.enqueue(v.id);
+        v.state=State::Queued;v.percent=0;
+        v.targetDir=outputDir(clip);
+        v.status.clear();v.path.clear();v.details.clear();
+        queue.enqueue(v.id);
     }
-    if(queue.isEmpty())return;
-    total=queue.size();finished=failed=0;
-    progress->setRange(0,total*100);progress->setValue(0);
-    stopping=false;encoding=true;selected=0;panel->edit(batch,nullptr,{});
+    if(queue.size()==before)return;
+    if(!append)total=finished=failed=0;
+    total+=queue.size()-before;
+    progress->setRange(0,total*100);
+    encoding=true;
+    selected=0;panel->edit(batch,nullptr,{});
 #ifdef Q_OS_WIN
-    notify("正在依次处理队列");
+    notify(append?QString("已加入 %1 个输出，有空位时自动开始。").arg(queue.size()-before)
+                 :QString("正在转码，可继续添加视频或输出版本。"));
 #else
     notify({});
 #endif
     rebuild();startNext();
 }
+
 void MainWindow::startNext(){
-    if(closing)return;
-    if(queue.isEmpty()||stopping){finishRun();return;}
-    runningId=queue.dequeue();
-    auto *v=version(runningId);auto *c=owner(runningId);
-    if(!v||!c){++failed;++finished;QTimer::singleShot(0,this,&MainWindow::startNext);return;}
-    v->state=State::Running;v->status="准备中";showStatus(runningId);
-#ifdef Q_OS_WIN
-    if(auto *row=versionRows.value(runningId))row->owner->setRunning(row,true);
-#endif
-    scroll->ensureWidgetVisible(messages.value(runningId),8,35);
-    worker.start(c->media,v->options,outputDir(*c));
+    if(closing||!encoding)return;
+    // Only this dispatcher owns slots. A lower limit takes effect as
+    // existing encoders finish, including validation and cancellation.
+    while(!stopping&&!queue.isEmpty()&&active.size()<parallelLimit)
+        startOutput(queue.dequeue());
+    if(active.isEmpty()){finishRun();return;}
+    updateProgress();
 }
+
+void MainWindow::startOutput(int id){
+    auto *v=version(id);
+    if(!v||v->state!=State::Queued){++failed;++finished;return;}
+    auto *runner=new Runner(this);
+    active.insert(id,runner);
+    v->state=State::Running;v->status="准备中";showStatus(id);
+#ifdef Q_OS_WIN
+    if(auto *row=versionRows.value(id))row->owner->setRunning(row,true);
+#endif
+    if(auto *message=messages.value(id))scroll->ensureWidgetVisible(message,8,35);
+    // Import and edit operations can reallocate the list and rebuild every
+    // card. Resolve the row, media and output by stable ID for each signal.
+    connect(runner,&Runner::progress,this,[this,id,runner](int pct,const QString &detail){
+        if(closing||active.value(id)!=runner)return;
+        if(auto *v=version(id)){
+            v->percent=pct;
+#ifdef Q_OS_WIN
+            if(auto *row=versionRows.value(id))row->owner->setProgress(row,pct);
+            const auto readable=encoderDetail(runner->encoder(),detail);
+            v->status=QString("%1% · ").arg(pct)+encodingStatus(readable,*runner,pct,owner(id)->media.duration);
+#else
+            v->status=QString("%1%  ·  ").arg(pct)+detail;
+#endif
+            renderStatus(*v);
+        }
+        updateProgress();
+    });
+    connect(runner,&Runner::completed,this,[this,id,runner](bool ok,const QString &why,const QString &path){
+        if(closing||active.value(id)!=runner)return;
+        active.remove(id);
+        runner->deleteLater();
+        if(auto *v=version(id)){
+            v->state=ok?State::Done:why=="已取消"?State::Canceled:State::Failed;
+            v->status=why;v->path=path;v->details=runner->diagnostics();
+#ifdef Q_OS_WIN
+            if(ok){
+                v->status=outputSummary(owner(id)->media.bytes,path);
+                v->details=why+"\n"+v->details;
+            }
+            if(auto *row=versionRows.value(id))row->owner->setRunning(row,false);
+#endif
+            renderStatus(*v);
+        }
+        if(!ok)++failed;
+        ++finished;
+        updateProgress();
+        QTimer::singleShot(0,this,&MainWindow::startNext);
+    });
+    runner->start(owner(id)->media,v->options,v->targetDir);
+}
+
+void MainWindow::updateProgress(){
+    int current=0;
+    for(auto it=active.cbegin();it!=active.cend();++it)
+        if(auto *v=version(it.key()))current+=v->percent;
+    progress->setValue(finished*100+current);
+#ifdef Q_OS_WIN
+    summary->setText(QString("%1 条转码中 · %2 条等待").arg(active.size()).arg(queue.size()));
+    summary->setToolTip(QString("已完成 %1 个，共提交 %2 个，失败或取消 %3 个").arg(finished-failed).arg(total).arg(failed));
+#else
+    summary->setText(QString("正在处理 %1 / %2  ·  %3%").arg(qMin(finished+1,total)).arg(total).arg(current));
+#endif
+}
+
 void MainWindow::cancelQueue(){
-    if(stopping)return;
-    stopping=true;worker.cancel();
+    if(stopping||!encoding)return;
+    stopping=true;
     for(int id:queue){
-        if(auto *v=version(id)){v->state=State::Canceled;v->status="已取消";}
+        if(auto *v=version(id)){
+            v->state=State::Canceled;v->status="已取消";++finished;++failed;
+            renderStatus(*v);
+        }
     }
     queue.clear();
+    for(auto *runner:active.values())runner->cancel();
     updateSummary();
+    if(active.isEmpty())finishRun();
 }
 void MainWindow::finishRun(){
-    encoding=false;runningId=0;
+    encoding=false;
+    summary->setToolTip({});
     if(stopping)notify("已停止。已完成的文件保留在输出目录。");
 #ifdef Q_OS_WIN
     else if(failed)notify(QString("本次已完成 %1 个输出，%2 个失败或取消。可单独重试。").arg(total-failed).arg(failed),true);

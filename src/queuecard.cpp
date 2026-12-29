@@ -4,8 +4,8 @@
 #include "ui.h"
 
 namespace oe::fluent {
-VersionRow::VersionRow(bool subrow,bool encoding,bool hasResults)
-    :subrow(subrow),encoding(encoding),hasResults(hasResults){
+VersionRow::VersionRow(bool subrow,bool locked,bool hasResults)
+    :subrow(subrow),locked(locked),hasResults(hasResults){
     setObjectName("version");
     setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     setMinimumHeight(subrow?62:78);
@@ -42,36 +42,45 @@ void VersionRow::setAction(const QString &label){
         action->setIconSize({18,14});
     }
     action->setAccessibleName(label);
-    action->setText(reveal&&width()<600?QString():label);
+    action->setText(reveal&&compact()?QString():label);
     action->setVisible(!label.isEmpty());
+}
+
+bool VersionRow::compact() const{
+    return width()<((locked||hasResults)?640:600);
 }
 
 // Reflow without rebuilding a live combo box or moving keyboard focus.
 void VersionRow::resizeEvent(QResizeEvent *event){
     QFrame::resizeEvent(event);
-    const bool narrow=width()<600;
+    const bool narrow=compact();
     line->setSpacing(narrow?8:12);
     if(poster)poster->setFixedSize(narrow?QSize(72,44):QSize(92,56));
-    output->setFixedWidth(encoding?230:narrow?144:178);
-    commands->setFixedWidth(encoding?96:(narrow?104:138)+(hasResults?(narrow?52:96):0));
+    // Align the output column of active and editable versions. A locked
+    // row keeps its action and the first row's Add Version button.
+    output->setFixedWidth(locked?(narrow?212:248):(narrow?144:178));
+    commands->setFixedWidth(locked?(narrow?88:164):(narrow?104:138)+(hasResults?(narrow?52:96):0));
     if(extra){
         extra->setText(narrow?"":subrow?"移除":"版本");
         extra->setFixedWidth(narrow?32:64);
         extra->setIconSize(narrow?QSize(14,14):QSize(18,14));
     }
     if(actionLabel=="打开目录")action->setText(narrow?QString():actionLabel);
+    if(progress)progress->setGeometry(0,height()-progress->height(),width(),progress->height());
 }
 
 namespace {
 constexpr qreal cardRadius=8;
 
-// Clip the fill to the card's bottom corners without resizing the card or
-// changing the scroll position every time the next output starts.
+// A strip follows its row without changing the layout. Only the last
+// row touches the rounded bottom corners of the card.
 class ClipProgress final : public QProgressBar {
+    ClipCard *card;
 public:
-    explicit ClipProgress(QWidget *parent):QProgressBar(parent){
+    explicit ClipProgress(VersionRow *row):QProgressBar(row),card(row->owner){
         setObjectName("clipProgress");
         setAccessibleName("当前任务进度");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
         setTextVisible(false);
         setFixedHeight(3);
         hide();
@@ -81,7 +90,7 @@ public:
         p.setRenderHint(QPainter::Antialiasing);
         // Use the exact same inset as the owner, including its subpixel
         // offset. A separate rounded rectangle can cover the card outline.
-        const auto owner=QRectF(parentWidget()->rect()).translated(-x(),-y());
+        const auto owner=QRectF(card->rect()).translated(-mapTo(card,QPoint{}));
         QPainterPath clip;
         clip.addRoundedRect(strokeRect(p,owner,2),cardRadius-1,cardRadius-1);
         p.setClipPath(clip);
@@ -123,37 +132,30 @@ public:
 };
 }
 
-ClipCard::ClipCard(bool encoding){
+ClipCard::ClipCard(bool encoding):encoding(encoding){
     setObjectName("card");
     setAttribute(Qt::WA_Hover);
     setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     stack=new QVBoxLayout(this);
     stack->setContentsMargins(1,1,1,1);
     stack->setSpacing(0);
-    if(encoding)progress=new ClipProgress(this);
 }
 void ClipCard::add(VersionRow *row){
     row->owner=this;
+    if(encoding)row->progress=new ClipProgress(row);
     if(!rows.isEmpty())stack->addWidget(rule());
     stack->addWidget(row);
     rows<<row;
-    if(row->property("selected").toBool())selected=row;
 }
 void ClipCard::setRunning(VersionRow *row,bool active){
-    if(!progress||(!active&&row!=selected))return;
-    selected=active?row:nullptr;
-    row->setProperty("selected",active);
-    progress->setValue(0);
-    progress->setVisible(active);
-    if(active)progress->raise();
+    if(!row->progress)return;
+    row->progress->setValue(0);
+    row->progress->setVisible(active);
+    if(active)row->progress->raise();
     update();
 }
-void ClipCard::setProgress(int percent){
-    if(progress)progress->setValue(percent);
-}
-void ClipCard::resizeEvent(QResizeEvent *event){
-    QFrame::resizeEvent(event);
-    if(progress)progress->setGeometry(1,height()-4,width()-2,3);
+void ClipCard::setProgress(VersionRow *row,int percent){
+    if(row->progress)row->progress->setValue(percent);
 }
 void ClipCard::paintEvent(QPaintEvent *){
     QPainter p(this);
@@ -167,13 +169,15 @@ void ClipCard::paintEvent(QPaintEvent *){
     QPainterPath contents;
     contents.addRoundedRect(inside,cardRadius-1,cardRadius-1);
     p.setClipPath(contents);
+    bool selected=false;
     for(auto *row:rows){
         const bool sub=row!=rows.first();
         auto area=strokeRect(p,row->geometry(),0);
         area.setLeft(bounds.left());area.setRight(bounds.right());
         if(!sub)area.setTop(bounds.top());
         if(row==rows.last())area.setBottom(bounds.bottom());
-        if(row==selected){
+        if(row->property("selected").toBool()||(row->progress&&!row->progress->isHidden())){
+            selected=true;
             p.fillRect(area,selection());
             const int h=sub?20:24;
             p.setPen(Qt::NoPen);

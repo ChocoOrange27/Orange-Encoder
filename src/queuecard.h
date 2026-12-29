@@ -4,10 +4,10 @@
 
 namespace oe::fluent {
 class ClipCard;
-// Each source owns the outline and progress strip. Rows only own their controls.
+// Each source owns the outline. Each output owns its controls and progress.
 class VersionRow final : public QFrame {
 public:
-    VersionRow(bool subrow,bool encoding,bool hasResults);
+    VersionRow(bool subrow,bool locked,bool hasResults);
     void setAction(const QString &label);
     QHBoxLayout *line;
     QVBoxLayout *plan;
@@ -17,9 +17,12 @@ public:
     QPushButton *action=nullptr;
     ClipCard *owner=nullptr;
 private:
+    friend class ClipCard;
     void resizeEvent(QResizeEvent *event) override;
-    bool subrow,encoding,hasResults;
+    bool compact() const;
+    bool subrow,locked,hasResults;
     QWidget *output,*commands;
+    QProgressBar *progress=nullptr;
     QString actionLabel;
 };
 
@@ -28,14 +31,12 @@ public:
     explicit ClipCard(bool encoding);
     void add(VersionRow *row);
     void setRunning(VersionRow *row,bool active);
-    void setProgress(int percent);
+    void setProgress(VersionRow *row,int percent);
 private:
     void paintEvent(QPaintEvent *) override;
-    void resizeEvent(QResizeEvent *event) override;
     QVBoxLayout *stack;
     QList<VersionRow*> rows;
-    VersionRow *selected=nullptr;
-    QProgressBar *progress=nullptr;
+    bool encoding;
 };
 
 void paintStatusIcon(QPainter &p,const QRectF &box,bool error);
