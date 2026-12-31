@@ -1,3 +1,13 @@
+# MPEG-TS 导入与进度
+
+`scripts/smoke.py` 将 2 秒的纯色 TS 分段重复 6 次。检查导入时长为 12 秒、缩略图和画质对比可用、转码后能完整解码。再分别模拟时长缺失和严重偏短，检查进度切换为已转码时长，仍能通过输出校验。
+
+可用支持 MPEG-TS 封装的 FFmpeg 生成测试素材 `tests/fixtures/blue-2s.mpegts`。应用自带的精简引擎只需要能读取它。
+
+```sh
+ffmpeg -f lavfi -i color=blue:size=64x64:rate=5 -t 2 -c:v libx264 -preset ultrafast -g 10 -bf 0 -bsf:v filter_units=remove_types=6 -pat_period 5 -sdt_period 5 -fflags +bitexact -flags:v +bitexact -f mpegts blue-2s.mpegts
+```
+
 # Windows 0.8.1 验收步骤
 
 以下为复测步骤和预期结果。队列、设置与转码的基本操作沿用 [0.8.0 界面与转码步骤](#界面与转码)。

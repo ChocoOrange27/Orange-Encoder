@@ -27,6 +27,48 @@ int main(int argc, char **argv) {
     CHECK(m.width==1080 && m.videoIndex==1 && m.height==1920);
     CHECK(m.defaultAudio()==3 && qAbs(m.fps-29.97)<.01);
     CHECK(!parseMedia("{}","bad.mp4",err));
+    // A concatenated transport stream can report only the final segment,
+    // even on both the format and video stream. Never budget against it.
+    auto ts=parseMedia(R"({"format":{"format_name":"mpegts","duration":"2.02"},"streams":[
+        {"index":2,"id":"0x100","codec_type":"video","codec_name":"h264","width":1920,"height":1080,
+         "duration":"2","avg_frame_rate":"25/1"}]})","recording.bin",err);
+    CHECK(ts);
+    ts->bytes=1500000000;
+    CHECK(ts->duration==0 && !estimateSize(*ts,Options()).valid());
+    const QByteArray partial="frame=1200\nout_time_us=48000000\nprogress=continue\n";
+    TransportScan scan;
+    CHECK(scan.feed(partial));
+    CHECK(!scan.feed(partial)); // Repeated FFmpeg heartbeats must not defeat the stall timeout.
+    scan.apply(*ts);
+    CHECK(ts->duration==0);
+    auto applyScan=[&](const QByteArray &report){
+        TransportScan next;
+        next.feed(report);
+        next.apply(*ts);
+    };
+    applyScan(partial+"frame=67525\nout_time_us=N/A\nprogress=end\n");
+    CHECK(ts->duration==0);
+    CHECK(!scan.feed("fra"));
+    CHECK(scan.feed("me=67525\r\nout_time_us=2700"));
+    scan.feed("818000\r\nprogress=end\r\n");
+    scan.apply(*ts);
+    CHECK(ts->duration==2701 && !ts->canSeekByTime() && clockLabel(ts->duration)=="45:01");
+    CHECK(ts->videoPid==256);
+    Options budget;
+    budget.mode=Mode::Size;
+    CHECK(commandFor(*ts,budget,"libx264","out.mp4").videoKbps==292);
+    VideoSamples calibrated;
+    calibrated.record(Options(),800000);
+    auto measured=estimateSize(*ts,Options(),calibrated);
+    CHECK(measured.valid() && measured.expected>272e6 && measured.expected<273e6);
+    // A positive jump can overstate the endpoint. A per-frame average can
+    // also understate variable-rate material. Use the corrected muxer clock.
+    ts->reportedTsDuration=3602;
+    applyScan("frame=100\nout_time_us=6968000\nprogress=end\n");
+    CHECK(ts->duration==6.968 && !ts->canSeekByTime());
+    ts->reportedTsDuration=4.02;
+    applyScan("frame=100\nout_time_us=3920000\nprogress=end\n");
+    CHECK(ts->duration==4.02 && ts->canSeekByTime());
     CHECK(m.videoBitRate==7500000&&m.audio[0].bitRate==96000);
     m.bytes=120000000;
     {
@@ -155,10 +197,32 @@ int main(int argc, char **argv) {
     CHECK(probe.waitForFinished(15000));
     auto real=parseMedia(probe.readAllStandardOutput(),path,err);
     CHECK(real);
+    if (real->reportedTsDuration) {
+        probe.start(tool("ffmpeg"),transportScanArguments(*real));
+        CHECK(probe.waitForFinished(120000) && probe.exitCode()==0);
+        TransportScan timeline;
+        timeline.feed(probe.readAllStandardOutput());
+        timeline.apply(*real);
+    }
+    const auto mode=app.arguments().value(5);
+    const bool checkTimeline=mode.startsWith("duration=");
+    if (checkTimeline) {
+        const double expected=mode.mid(9).toDouble();
+        qInfo()<<"duration"<<real->duration<<"expected"<<expected;
+        CHECK(expected>0 && qAbs(real->duration-expected)<.25);
+    }
     Runner worker;
+    const bool uncertain=mode=="unknown" || mode=="underreported";
+    if (uncertain) real->duration=mode=="unknown"?0:2;
+    bool elapsedShown=false;
+    QObject::connect(&worker,&Runner::progress,&app,[&](int pct,const QString &detail){
+        if (checkTimeline) qInfo().noquote()<<pct<<detail;
+        if (pct<0 && detail.contains("00:")) elapsedShown=true;
+    });
     QObject::connect(&worker,&Runner::completed,&app,[&](bool ok,QString msg,QString dest){
         qInfo().noquote()<<msg<<dest<<worker.diagnostics();
-        app.exit(ok ? 0 : 1);
+        if (uncertain && !elapsedShown) qCritical()<<"Missing elapsed-time fallback";
+        app.exit(ok && (!uncertain || elapsedShown) ? 0 : 1);
     });
     o=fromPreset(argc>=4 ? app.arguments()[3].toInt() : 0);
     o.device=argc>=5 ? app.arguments()[4] : "cpu";
@@ -184,6 +248,6 @@ int main(int argc, char **argv) {
         fprintf(stdout,"%.0f %.0f %.0f\n",estimate.expected,estimate.low,estimate.high);
     }
     worker.start(*real,o,app.arguments()[2]);
-    QTimer::singleShot(120000,&app,[&]{app.exit(2);});
+    QTimer::singleShot(checkTimeline?600000:120000,&app,[&]{app.exit(2);});
     return app.exec();
 }

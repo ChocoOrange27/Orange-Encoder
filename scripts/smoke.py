@@ -185,6 +185,22 @@ def main():
         print(f"{device:6} {mode:8} {codec:6} {ext:4} {video['pix_fmt']:14} {file.stat().st_size:9} B", flush=True)
 
     run(cli)
+    # The bundled engine reads TS but does not mux it. Repeat a two-second
+    # solid-blue fixture so that every segment restarts its timestamps.
+    recording = gallery / "分段录制.ts"
+    recording.write_bytes((ROOT / "tests/fixtures/blue-2s.mpegts").read_bytes() * 6)
+    original = digest(recording)
+    for mode in ("duration=12", "unknown", "underreported"):
+        prior = set(out.iterdir())
+        run(cli, recording, out, "0", "cpu", mode)
+        [file] = set(out.iterdir()) - prior
+        tracks, duration = streams(file)
+        verify(len(tracks) == 1 and abs(duration-12) < .25, file)
+    ts_queue = base / "TS 预览"
+    ts_queue.mkdir()
+    run(gui, ts_queue, "--ts", recording, "12")
+    verify(digest(recording) == original, "Transport stream changed")
+    print("TS duration, progress fallback and preview verified", flush=True)
     presets = [("h264", "mp4"), ("hevc", "mp4"), ("hevc", "mkv"), ("vp9", "webm"),
                ("av1", "webm"), ("prores", "mov"), ("h264", "mov")]
     for n, (codec, extension) in enumerate(presets):

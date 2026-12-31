@@ -26,12 +26,13 @@ int main(int argc,char **argv) {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 #endif
     oe::EncoderApplication app(argc,argv);
-    if(argc!=5){qCritical()<<"usage: orange_ui_tests scratch_dir clip1 clip2 clip3";return 2;}
+    if(argc!=5){qCritical()<<"usage: orange_ui_tests scratch_dir (clip1 clip2 clip3 | --ts file seconds)";return 2;}
     const auto args=app.arguments();
+    const bool checkTs=args[2]=="--ts";
     QDir scratch(args.at(1));
     if(!scratch.exists() || !scratch.isEmpty()) {qCritical()<<"Provide an empty temporary directory";return 2;}
     QStringList samples;
-    for(int i=2;i<5;++i){
+    if(!checkTs)for(int i=2;i<5;++i){
         QString path=scratch.filePath(oe::fileLabel(args[i]));
         if(!QFile::copy(args[i],path))return 2;
         samples<<path;
@@ -61,6 +62,7 @@ int main(int argc,char **argv) {
     };
     auto idle=[&]{wait([]{return false;},90);};
     auto cap=[&](const QString &name){
+        if(checkTs)return; // The TS check can run against a private recording in place.
         idle();
         window.grab().save(scratch.filePath(name+".png"));
     };
@@ -119,6 +121,27 @@ int main(int argc,char **argv) {
     auto *scope=runner->findChild<QLabel*>("estimateTitle");
     REQUIRE(estimate&&sizeBar&&amount&&change&&share&&scope);
     REQUIRE(wait([&]{return window.isVisible();}));
+    if(checkTs){
+        const double seconds=args[4].toDouble();
+        REQUIRE(QFileInfo(args[3]).isFile()&&qIsFinite(seconds)&&seconds>0);
+        window.addPaths({args[3]});
+        REQUIRE(wait([&]{return button("开始转码")&&button("开始转码")->isEnabled();},120000));
+        auto *poster=window.findChild<QLabel*>("poster");
+        REQUIRE(poster&&poster->isVisible());
+        qInfo()<<"TS duration"<<poster->accessibleDescription()<<"estimate"<<amount->text();
+        REQUIRE(poster->accessibleDescription().contains(oe::clockLabel(seconds)));
+        // The fallback film icon is smaller than the thumbnail slot.
+        REQUIRE(poster->pixmap().deviceIndependentSize().width()>=poster->width());
+        REQUIRE(amount->isVisible()&&!amount->text().isEmpty()&&sizeBar->isVisible());
+        auto *preview=button("画质对比");
+        REQUIRE(preview&&preview->isEnabled());
+        preview->click();
+        REQUIRE(wait([&]{return window.findChild<QSlider*>("comparisonReady")!=nullptr;},60000));
+        auto *sample=window.findChild<QLabel*>("previewEstimate");
+        REQUIRE(sample&&sample->isVisible()&&!sample->text().isEmpty());
+        qInfo()<<"TS sample estimate"<<sample->text();
+        return 0;
+    }
 #ifdef Q_OS_MACOS
     auto menuAction=[&](const QString &label)->QAction*{
         for(auto *a:window.menuBar()->findChildren<QAction*>())

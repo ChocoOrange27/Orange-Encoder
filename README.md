@@ -2,7 +2,7 @@
 
 轻量的本地视频转码与压缩工具。macOS 和 Windows 版均内置 FFmpeg 和 ffprobe，无需另装编解码器，可离线使用。界面使用 C++17 和 Qt 6 Widgets，默认依次处理每个输出，退出后不留托盘服务。
 
-**Windows v0.9.0**　转码中可继续拖入视频、添加文件夹或给同一原片增加输出版本。并发默认关闭，可选同时 2 条或 3 条，运行时也能调整。[查看更新说明](docs/releases/v0.9.0-windows.md)
+**Windows v0.9.1**　修复部分 TS 录制文件只显示几秒、体积估算失准和进度过早到达 99% 的问题。改进时间戳跳变时的缩略图和画质对比。[查看更新说明](docs/releases/v0.9.1-windows.md)
 
 ![Windows v0.9.0 转码中追加新任务与底部并发设置](docs/windows-parallel-append.png)
 
@@ -14,11 +14,11 @@
 | --- | --- | --- |
 | UGOS Pro 1.20.0 及以上，amd64 | [0.1.9.0001 UPK](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/ugos-v0.1.9.0001/amd64_nasync_com.personal.chocoorange27.orangeencoder_0.1.9.0001.upk) | 需开发测试授权。在应用中心手动安装，升级前请等待队列空闲 |
 | macOS 14.4 及以上，Apple 芯片（M 系列） | [v0.6.0 DMG](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg) | 打开磁盘映像，将 Orange Encoder 拖到「应用程序」，已有旧版时选择「替换」 |
-| Windows x64 | [v0.9.0 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.0/Orange-Encoder-0.9.0-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.0/Orange-Encoder-0.9.0-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
+| Windows x64 | [v0.9.1 安装版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.1/Orange-Encoder-0.9.1-windows-x64-setup.exe) · [便携版](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.1/Orange-Encoder-0.9.1-windows-x64.zip) | 运行安装程序，或完整解压 ZIP |
 
-**Windows v0.6.1、v0.7.0、v0.7.1、v0.7.2、v0.8.0 和 v0.8.1 均可直接升级到 v0.9.0。** 点击右上角「检查更新」→「下载更新」。v0.6.1 和 v0.7.0 使用单路下载，从 v0.7.1 起可选最多 32 路并行下载。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.9.0 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.9.0)
+**Windows v0.6.1、v0.7.0、v0.7.1、v0.7.2、v0.8.0、v0.8.1 和 v0.9.0 均可直接升级到 v0.9.1。** 点击右上角「检查更新」→「下载更新」。v0.6.1 和 v0.7.0 使用单路下载，从 v0.7.1 起可选最多 32 路并行下载。安装版在完成队列任务后点击「退出并更新」，按提示即可在原目录升级，无需卸载。便携版点击「保存 ZIP」，再完整解压到新目录。v0.5.3 或更早的版本请退出后手动运行上表的安装程序。[查看 v0.9.1 说明](https://github.com/ChocoOrange27/Orange-Encoder/releases/tag/v0.9.1)
 
-Windows 与 macOS 使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.0/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.0/Orange-Encoder-0.9.0-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.0/Orange-Encoder-0.9.0-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
+Windows 与 macOS 使用各自的密钥签署更新包。手动下载可核对 [Windows 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.1/SHA256SUMS-windows.txt)或 [Mac 校验清单](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/SHA256SUMS.txt)。独立签名文件分别为 [安装版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.1/Orange-Encoder-0.9.1-windows-x64-setup.exe.sig)、[便携版 .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.9.1/Orange-Encoder-0.9.1-windows-x64.zip.sig) 和 [DMG .sig](https://github.com/ChocoOrange27/Orange-Encoder/releases/download/v0.6.0/Orange-Encoder-0.6.0-macos-arm64.dmg.sig)。
 
 Windows 安装程序未使用 Authenticode 证书，系统可能提示发布者未知。Mac 版采用本地 ad hoc 签名，未经 Apple Developer ID 签名和公证。如果 macOS 首次打开时阻止启动，请先确认来源和校验值，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中为此应用选择「仍要打开」。
 
@@ -68,6 +68,12 @@ Windows 11 22H2 及以上启用桌面合成时，窗口顶部保留系统的最�
 3. 在右侧拖动画质滑杆，向左缩小文件，向右保留更多细节。要限制体积时，点「目标大小」并填入**每个文件**的目标 MB 数，再点「开始转码」。
 4. 默认保存到原文件夹，可在底部统一更改输出位置。导出先写入临时目录，检查编码、轨道数、位深和时长后再保存。同名输出会自动编号。
 5. 完成后点「打开目录」定位生成的文件。Windows 窄窗口会将这个操作显示为文件夹图标。按 `Ctrl+W` 关闭窗口，转码过程中会先询问是否停止。
+
+### 导入 TS 录制文件
+
+分段录制的视频可能在每段开头重新计时。导入 MPEG-TS 时，程序会顺序读取一次视频包，核对用于体积估算、目标码率和进度的时长。这个步骤不解码整片，也不写入副本。大文件或网络磁盘可能需要多等一会儿。如果无法确认时长，可使用「按画质」转码，进度会显示已转码的时长。
+
+如果开场画面和正片差异很大，建议点「画质对比」再选「使用此画质」校准估算。遇到时间戳跳变时，程序会尝试从文件约 30% 的位置取样，无法读取时改从开头取样。
 
 ### Windows v0.9.0 的并发转码
 

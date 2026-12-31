@@ -16,6 +16,7 @@ public:
     void cancel();
     bool busy() const { return active; }
     QString encoder() const { return current; }
+    double encodedSeconds() const { return processed; }
     double speedFactor() const {
         if(checking||!speed.endsWith('x'))return 0;
         const double factor=speed.chopped(1).toDouble();
@@ -23,6 +24,7 @@ public:
     }
     QString diagnostics() const { return log; }
 signals:
+    // A negative percentage means the duration is unknown or has been exceeded.
     void progress(int percent, const QString &detail);
     void completed(bool ok, const QString &message, const QString &path);
 private:
@@ -39,5 +41,6 @@ private:
     QByteArray pending, errors;
     bool active = false, stopped = false, checking = false, retried = false;
     int percent = 0;
+    double processed = 0;
 };
 } // namespace oe

@@ -63,7 +63,7 @@ int Media::defaultAudio() const {
 }
 QStringList probeArguments(const QString &path) {
     return {"-v","error","-protocol_whitelist","file,pipe","-of","json","-show_entries",
-        "format=duration,size:stream=index,codec_type,codec_name,width,height,duration,bit_rate,sample_rate,avg_frame_rate,r_frame_rate,pix_fmt,color_space,color_transfer,bits_per_raw_sample,channels:stream_tags=language,title,BPS,NUMBER_OF_BYTES:stream_disposition=default,attached_pic:stream_side_data=rotation",
+        "format=format_name,duration,size:stream=index,id,codec_type,codec_name,width,height,duration,bit_rate,sample_rate,avg_frame_rate,r_frame_rate,pix_fmt,color_space,color_transfer,bits_per_raw_sample,channels:stream_tags=language,title,BPS,NUMBER_OF_BYTES:stream_disposition=default,attached_pic:stream_side_data=rotation",
         "-i",path};
 }
 static double ratio(const QString &s) {
@@ -93,6 +93,9 @@ std::optional<Media> parseMedia(const QByteArray &json, const QString &path, QSt
                 && s["width"].toInt() > 0 && s["height"].toInt() > 0
                 && (m.videoIndex < 0 || (preferred && !pickedDefault))) {
             m.videoIndex = index;
+            bool validPid = false;
+            const int pid = s["id"].toString().toInt(&validPid,0);
+            m.videoPid = validPid && pid > 0 && pid < 8191 ? pid : -1;
             m.videoBitRate = bitRate;
             pickedDefault = preferred;
             m.width = s["width"].toInt();
@@ -120,6 +123,61 @@ std::optional<Media> parseMedia(const QByteArray &json, const QString &path, QSt
     }
     if (m.videoIndex < 0) { error = "未找到视频画面，请选择视频文件"; return {}; }
     if (!std::isfinite(m.duration) || m.duration < 0) m.duration = 0;
+    if (doc["format"]["format_name"].toString().split(',').contains("mpegts")) {
+        m.reportedTsDuration = m.duration;
+        m.duration = 0;
+    }
     return m;
+}
+
+QStringList transportScanArguments(const Media &m) {
+    // Follow FFmpeg's normal discontinuity correction without decoding frames
+    // or writing a second copy. Use the selected video as the clock: a
+    // longer audio track may not even be selected for the final output.
+    return {"-v","quiet","-nostdin","-nostats","-progress","pipe:1",
+            "-protocol_whitelist","file,pipe","-i",m.path,
+            "-map","0:"+QString::number(m.videoIndex),"-c","copy","-f","null","-"};
+}
+
+bool TransportScan::feed(const QByteArray &data) {
+    const auto before = lastFrame;
+    pending += data;
+    qsizetype end;
+    while ((end = pending.indexOf('\n')) >= 0) {
+        const auto line = pending.left(end).trimmed();
+        pending.remove(0,end+1);
+        if (line.startsWith("frame=")) {
+            frames = line.mid(6).toLongLong();
+            lastFrame = qMax(lastFrame,frames);
+        } else if (line.startsWith("out_time_us=")) {
+            bool ok = false;
+            micros = line.mid(12).toLongLong(&ok);
+            if (!ok) micros = -1;
+        } else if (line == "progress=continue") {
+            frames = 0;
+            micros = -1;
+        } else if (line == "progress=end") complete = true;
+    }
+    return lastFrame > before;
+}
+
+void TransportScan::apply(Media &m) const {
+    if (!m.reportedTsDuration) return;
+    m.duration = 0;
+    if (!complete || frames <= 0 || micros < 0) return;
+    const double seconds = micros / 1000000.;
+    // The last packet's decode timestamp can precede presentation end by
+    // several frames. Keep finer precision only when the clocks agree.
+    const double tolerance = m.fps > 0 ? qMin(.5, .1 + 3. / m.fps) : .1;
+    if (*m.reportedTsDuration > 0 && qAbs(*m.reportedTsDuration-seconds) <= tolerance)
+        m.duration = *m.reportedTsDuration;
+    else if (m.fps > 0 && qAbs(frames/m.fps-seconds) <= tolerance)
+        m.duration = frames/m.fps;
+    else m.duration = seconds;
+}
+
+bool Media::canSeekByTime() const {
+    // An input-side seek uses the original, possibly reset timestamps.
+    return !reportedTsDuration || (duration > 0 && duration == *reportedTsDuration);
 }
 } // namespace oe

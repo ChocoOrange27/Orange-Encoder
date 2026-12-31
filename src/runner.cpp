@@ -49,9 +49,9 @@ void Runner::nextEncoder() {
     current = remaining.takeFirst();
     const auto plan = commandFor(source,opts,current,temporary);
     if (!plan.error.isEmpty()) return finish(false,plan.error);
-    errors.clear(); pending.clear(); speed.clear(); percent = 0;
+    errors.clear(); pending.clear(); speed.clear(); percent = 0; processed = 0;
     log += QString("%1  ·  %2\n").arg(current,planLabel(opts));
-    emit progress(0,(retried ? "硬件编码失败，切换至 " : "正在启动 ") + current);
+    emit progress(source.duration>0?0:-1,(retried ? "硬件编码失败，切换至 " : "正在启动 ") + current);
     process.start(tool("ffmpeg"),plan.args);
 }
 void Runner::readProgress() {
@@ -63,13 +63,16 @@ void Runner::readProgress() {
         pending.remove(0,end+1);
         const auto value = line.mid(line.indexOf('=')+1);
         if (line.startsWith("speed=")) speed = QString::fromLatin1(value);
-        if (line.startsWith("out_time_us=") && source.duration > 0)
-            percent = qBound(0,int(100.0*value.toDouble()/1000000/source.duration),99);
+        if (line.startsWith("out_time_us="))
+            processed = qMax(processed,value.toLongLong()/1000000.);
         if (line.startsWith("progress=")) {
+            const bool timed = source.duration>0 && processed<=source.duration+1.;
+            if (timed) percent = int(qMin(99.,100.*processed/source.duration));
             QString message = current;
+            if (!timed && processed>0) message = "已转码 "+clockLabel(processed)+"  ·  "+message;
             if (!speed.isEmpty() && speed != "N/A") message += "  ·  " + speed;
             if (retried) message += "  ·  已切换编码器";
-            emit progress(percent,message);
+            emit progress(timed?percent:-1,message);
         }
     }
 }

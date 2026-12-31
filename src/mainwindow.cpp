@@ -57,7 +57,7 @@ QString encoderDetail(const QString &encoder,QString detail){
 QString encodingStatus(const QString &detail,const Runner &worker,int pct,double duration){
     const double speed=worker.speedFactor();
     if(speed==0||duration<=0||pct<=0||pct>=99)return detail;
-    const double seconds=duration*((100-pct)/100.)/speed;
+    const double seconds=(duration-worker.encodedSeconds())/speed;
     if(!qIsFinite(seconds)||seconds>86400)return detail;
     const auto eta=seconds<60?QString("%1 秒").arg(qCeil(seconds)):clockLabel(seconds);
     return QString("%1x · 预计剩余 %2").arg(speed,0,'g',3).arg(eta);
@@ -206,6 +206,10 @@ MainWindow::MainWindow(){
     });
     connect(&probe,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
         if(e==QProcess::FailedToStart)probeEnded(false);
+    });
+    connect(&probe,&QProcess::readyReadStandardOutput,this,[this]{
+        if(importStage!=ImportStage::Timeline)return;
+        if(scan.feed(probe.readAllStandardOutput()))probeTimeout.start();
     });
     probeTimeout.setSingleShot(true);
     connect(&probeTimeout,&QTimer::timeout,this,[this]{probe.kill();});
@@ -636,6 +640,7 @@ void MainWindow::readNext(){
     probing=inputs.dequeue();
     notify("正在读取  "+fileLabel(probing)+QString("   ·   还有 %1 个").arg(inputs.size()));
     updateSummary();
+    importStage=ImportStage::Metadata;
     probeTimeout.start(20000);
     probe.start(tool("ffprobe"),probeArguments(probing));
 }
@@ -644,21 +649,27 @@ void MainWindow::probeEnded(bool success){
     if(closing)return;
     const auto data=probe.readAllStandardOutput();
     probe.readAllStandardError();
-    if(!importing){
+    if(importStage==ImportStage::Metadata){
         QString error;
         if(success)importing=parseMedia(data,probing,error);
-        if(importing){
-            const auto &m=*importing;
-            QStringList args{"-v","error","-nostdin","-protocol_whitelist","file,pipe"};
-            if(m.duration>2)args<<"-ss"<<QString::number(qMin(8.,m.duration*.15));
-            args<<"-i"<<probing<<"-map"<<"0:"+QString::number(m.videoIndex)
-                <<"-frames:v"<<"1"<<"-vf"<<"framestep=5,scale=336:204:force_original_aspect_ratio=decrease,tile=2x1"
-                <<"-c:v"<<"png"<<"-f"<<"image2pipe"<<"pipe:1";
-            probeTimeout.start(10000);
-            probe.start(tool("ffmpeg"),args);
+        if(!importing){
+            badFiles<<fileLabel(probing);
+            QTimer::singleShot(0,this,&MainWindow::readNext);
             return;
         }
-        badFiles<<fileLabel(probing);
+        if(importing->reportedTsDuration){
+            importStage=ImportStage::Timeline;
+            scan=TransportScan{};
+            notify("正在核对 TS 时长  "+fileLabel(probing));
+            probeTimeout.start(30000);
+            probe.start(tool("ffmpeg"),transportScanArguments(*importing));
+            return;
+        }
+    }else if(importStage==ImportStage::Timeline){
+        if(success){
+            scan.feed(data);
+            scan.apply(*importing);
+        }
     }else{
         Clip c;
         c.media=*importing;c.poster=posterImage(data,c.media);
@@ -666,8 +677,18 @@ void MainWindow::probeEnded(bool success){
         c.versions<<v;clips<<c;
         importing.reset();
         if(clips.size()==1||clips.size()%10==0)rebuild();
+        QTimer::singleShot(0,this,&MainWindow::readNext);
+        return;
     }
-    QTimer::singleShot(0,this,&MainWindow::readNext);
+    importStage=ImportStage::Poster;
+    const auto &m=*importing;
+    QStringList args{"-v","error","-nostdin","-protocol_whitelist","file,pipe"};
+    if(m.duration>2&&m.canSeekByTime())args<<"-ss"<<QString::number(qMin(8.,m.duration*.15));
+    args<<"-i"<<probing<<"-map"<<"0:"+QString::number(m.videoIndex)
+        <<"-frames:v"<<"1"<<"-vf"<<"framestep=5,scale=336:204:force_original_aspect_ratio=decrease,tile=2x1"
+        <<"-c:v"<<"png"<<"-f"<<"image2pipe"<<"pipe:1";
+    probeTimeout.start(10000);
+    probe.start(tool("ffmpeg"),args);
 }
 Clip *MainWindow::owner(int id){
     for(auto &c:clips)for(const auto &v:c.versions)if(v.id==id)return &c;
@@ -878,6 +899,8 @@ QWidget *MainWindow::versionLine(int i,int j){
     const auto &m=c.media;
     if(!j){
         auto *image=text("","poster");image->setFixedSize(94,58);image->setAlignment(Qt::AlignCenter);
+        image->setAccessibleDescription(m.duration>0?"时长 "+clockLabel(m.duration):"时长未知");
+        image->setToolTip(image->accessibleDescription());
 #ifdef Q_OS_WIN
         wrap->poster=image;
         image->setScaledContents(!c.poster.isNull());
@@ -1202,9 +1225,9 @@ void MainWindow::startOutput(int id){
 #ifdef Q_OS_WIN
             if(auto *row=versionRows.value(id))row->owner->setProgress(row,pct);
             const auto readable=encoderDetail(runner->encoder(),detail);
-            v->status=QString("%1% · ").arg(pct)+encodingStatus(readable,*runner,pct,owner(id)->media.duration);
+            v->status=pct<0?readable:QString("%1% · ").arg(pct)+encodingStatus(readable,*runner,pct,owner(id)->media.duration);
 #else
-            v->status=QString("%1%  ·  ").arg(pct)+detail;
+            v->status=pct<0?detail:QString("%1%  ·  ").arg(pct)+detail;
 #endif
             renderStatus(*v);
         }
@@ -1236,14 +1259,20 @@ void MainWindow::startOutput(int id){
 
 void MainWindow::updateProgress(){
     int current=0;
+    bool unknown=false;
     for(auto it=active.cbegin();it!=active.cend();++it)
-        if(auto *v=version(it.key()))current+=v->percent;
-    progress->setValue(finished*100+current);
+        if(auto *v=version(it.key())){
+            if(v->percent<0)unknown=true;
+            else current+=v->percent;
+        }
+    progress->setRange(0,unknown?0:total*100);
+    if(!unknown)progress->setValue(finished*100+current);
 #ifdef Q_OS_WIN
     summary->setText(QString("%1 条转码中 · %2 条等待").arg(active.size()).arg(queue.size()));
     summary->setToolTip(QString("已完成 %1 个，共提交 %2 个，失败或取消 %3 个").arg(finished-failed).arg(total).arg(failed));
 #else
-    summary->setText(QString("正在处理 %1 / %2  ·  %3%").arg(qMin(finished+1,total)).arg(total).arg(current));
+    summary->setText(QString("正在处理 %1 / %2").arg(qMin(finished+1,total)).arg(total)
+        +(unknown?QString():QString("  ·  %1%").arg(current)));
 #endif
 }
 

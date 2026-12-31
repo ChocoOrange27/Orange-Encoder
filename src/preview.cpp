@@ -133,6 +133,7 @@ class Preview final : public ContentDialog {
     QStringList encoders;
     QString file,current;
     double offset=0, moment=0;
+    qint64 byteOffset=0;
     QLabel *note,*level,*sizeHintLabel;
     QFrame *choices;
     QPushButton *apply;
@@ -211,7 +212,10 @@ public:
         connect(&process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
             finishedStage(code==0&&status==QProcess::NormalExit);
         });
-        offset=m.duration>3?qMin(m.duration*.3,m.duration-2.):0;
+        if(m.duration>3){
+            if(m.canSeekByTime())offset=qMin(m.duration*.3,m.duration-2.);
+            else if(m.videoPid>=0)byteOffset=qint64(m.bytes*.3);
+        }
         moment=m.duration>.5?qMin(.65,m.duration*.32):0;
         choices->setEnabled(false);
         QTimer::singleShot(0,this,&Preview::beginSample);
@@ -250,6 +254,35 @@ private:
     void launch(const QStringList &args,const QString &program="ffmpeg"){
         timeout.start(60000);process.start(tool(program),args);
     }
+    void positionInput(QStringList &args) const {
+        const int input=args.indexOf("-i");
+        if(offset>0){
+            args.insert(input,"-ss");args.insert(input+1,QString::number(offset,'f',6));
+        }else if(byteOffset>0){
+            // A TS with reset clocks cannot seek by the corrected time.
+            // After a byte seek, stream order can change and the first
+            // decodable keyframe may appear well after the first packet.
+            args.insert(input,"-skip_initial_bytes");args.insert(input+1,QString::number(byteOffset));
+            args[args.indexOf("-map")+1]="0:i:"+QString::number(media.videoPid);
+            QString filters="setpts=PTS-STARTPTS";
+            const int vf=args.indexOf("-vf");
+            // Whole-file encoding uses the first segment's dimensions even
+            // when the sampled segment switches resolution.
+            if(stage==Encoding && (vf<0 || !args[vf+1].contains("scale=")))
+                filters+=QString(",scale=%1:%2").arg(media.width).arg(media.height);
+            if(vf>=0)args[vf+1].prepend(filters+",");
+            else{
+                args.insert(args.size()-1,"-vf");
+                args.insert(args.size()-1,filters);
+            }
+        }
+    }
+    void retryFromStart(){
+        byteOffset=0;
+        canvas->original={};
+        samples={};
+        beginSample();
+    }
     void encode(){
         // Each attempt writes a fresh path in this dialog's private directory.
         if(!file.isEmpty())QFile::remove(file);
@@ -260,26 +293,28 @@ private:
         auto command=commandFor(media,videoOnly,current,file);
         if(!command.error.isEmpty())return fail(command.error);
         auto &args=command.args;
-        const int input=args.indexOf("-i");
-        args.insert(input,"-ss");args.insert(input+1,QString::number(offset,'f',6));
+        positionInput(args);
         args.insert(args.size()-1,"-t");args.insert(args.size()-1,"1.4");
         launch(args);
     }
     void frame(){
         const bool original=stage==Original;
-        launch({"-v","error","-nostdin","-protocol_whitelist","file,pipe",
-                "-ss",QString::number(original?offset:0,'f',6),
+        QStringList args{"-v","error","-nostdin","-protocol_whitelist","file,pipe",
                 "-i",original?media.path:file,"-ss",QString::number(moment,'f',6),
                 "-map",original?"0:"+QString::number(media.videoIndex):"0:v:0",
                 "-frames:v","1","-vf","scale=w='min(iw,1600)':h='min(ih,1000)':force_original_aspect_ratio=decrease",
-                "-c:v","png","-f","image2pipe","pipe:1"});
+                "-c:v","png","-f","image2pipe","pipe:1"};
+        if(original)positionInput(args);
+        launch(args);
     }
     void finishedStage(bool ok){
         timeout.stop();
         const auto data=process.readAllStandardOutput();
         const auto reason=QString::fromUtf8(process.readAllStandardError()).trimmed();
         if(stage==Measuring){
-            if(ok)samples.record(opts,previewVideoRate(data,media,opts));
+            const double rate=ok?previewVideoRate(data,media,opts):0;
+            if(byteOffset>0&&rate<=0)return retryFromStart();
+            samples.record(opts,rate);
             const auto est=estimateSize(media,opts,samples);
             if(est.valid()){
                 sizeHintLabel->setText("本片预计 "+estimateLabel(est.expected)+"  ·  "+est.change());
@@ -292,6 +327,7 @@ private:
             if(stage==Encoding&&!encoders.isEmpty()){
                 encode();return;
             }
+            if(byteOffset>0)return retryFromStart();
             return fail(reason.isEmpty()?"未能读取此片段。":reason.section('\n',0,0).left(125));
         }
         if(stage==Encoding){
@@ -302,6 +338,7 @@ private:
         }
         QPixmap &dest=stage==Original?canvas->original:canvas->encoded;
         if(!dest.loadFromData(data,"PNG")){
+            if(byteOffset>0)return retryFromStart();
             if(moment>0){moment=0;stage=Original;frame();return;}
             return fail("没有可以显示的视频帧。");
         }

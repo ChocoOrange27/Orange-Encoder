@@ -78,6 +78,8 @@ private:
     int parallelLimit=1;
     QProcess probe;
     QTimer probeTimeout;
+    enum class ImportStage { Metadata, Timeline, Poster } importStage = ImportStage::Metadata;
+    TransportScan scan;
     QQueue<QString> inputs;
     QString probing, lastFolder;
     std::optional<Media> importing;
